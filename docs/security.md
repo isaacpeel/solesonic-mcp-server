@@ -12,6 +12,7 @@ Authentication
 - Configure issuer or JWKS:
   - spring.security.oauth2.resourceserver.jwt.issuer-uri
   - or spring.security.oauth2.resourceserver.jwt.jwk-set-uri
+- Signature algorithms: `spring.security.oauth2.resourceserver.jwt.jws-algorithms` (`JWT_JWS_ALGORITHMS`, default `ES256`). RSA (`RS*`, `PS*`) is treated as broken: configuring it fails startup, and RSA-signed tokens are rejected even while the issuer still publishes an RSA key
 - Supply the token via Authorization: Bearer <JWT>
 
 Authorization

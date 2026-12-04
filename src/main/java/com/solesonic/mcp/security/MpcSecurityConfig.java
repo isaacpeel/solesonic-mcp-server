@@ -18,7 +18,6 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -74,6 +73,9 @@ public class MpcSecurityConfig {
     @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}")
     private String jwkSetUri;
 
+    @Value("${" + JwsAlgorithmPolicy.PROPERTY + ":" + JwsAlgorithmPolicy.DEFAULT + "}")
+    private List<String> jwsAlgorithms;
+
     @Value("${cors.allowed.origins}")
     private List<String> allowedOrigins;
 
@@ -94,7 +96,7 @@ public class MpcSecurityConfig {
     @Bean
     @ConditionalOnProperty(name = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri")
     public JwtDecoder jwtDecoder() {
-        return NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        return JwsAlgorithmPolicy.jwkSetDecoder(jwkSetUri, jwsAlgorithms);
     }
 
     @Bean
