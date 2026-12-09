@@ -1,6 +1,9 @@
 package com.solesonic.model.atlassian.confluence;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 public class Page {
+	@JsonProperty("_links")
 	private Links links;
 	private Integer lastOwnerId;
 	private String ownerId;
