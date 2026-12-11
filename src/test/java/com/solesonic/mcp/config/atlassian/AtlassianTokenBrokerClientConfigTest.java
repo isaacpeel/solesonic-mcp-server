@@ -95,7 +95,9 @@ class AtlassianTokenBrokerClientConfigTest {
         ReactiveOAuth2AuthorizedClientManager authorizedClientManager = config.authorizedClientManager(
                 new InMemoryClientRegistrationRepository(registration(ATLASSIAN_TOKEN_BROKER)));
 
-        return config.atlassianTokenBrokerWebClient(JsonMapper.builder().build(), authorizedClientManager);
+        return config.atlassianTokenBrokerWebClient(JsonMapper.builder().build(), authorizedClientManager,
+                new com.solesonic.mcp.security.identity.BrokerIdentity("off", "aud-token-broker",
+                        new InMemoryClientRegistrationRepository(registration(ATLASSIAN_TOKEN_BROKER))));
     }
 
     private ClientRegistration registration(String registrationId) {

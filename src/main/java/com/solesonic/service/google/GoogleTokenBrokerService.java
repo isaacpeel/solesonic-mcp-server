@@ -1,5 +1,6 @@
 package com.solesonic.service.google;
 
+import com.solesonic.mcp.security.identity.BrokerIdentity;
 import com.solesonic.mcp.exception.google.GmailException;
 import com.solesonic.mcp.exception.google.GoogleReconnectRequiredException;
 import com.solesonic.model.google.auth.GoogleTokenExchange;
@@ -77,6 +78,7 @@ public class GoogleTokenBrokerService {
 
         try {
             tokenResponse = tokenBrokerWebClient.post()
+                    .attribute(BrokerIdentity.BROKER_USER, userId)
                     .bodyValue(googleTokenExchange)
                     .exchangeToMono(response -> {
                         if (response.statusCode().isError()) {

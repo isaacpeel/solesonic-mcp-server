@@ -1,5 +1,7 @@
 package com.solesonic.mcp.security;
 
+import com.solesonic.mcp.security.identity.BrokerIdentity;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import com.solesonic.model.security.SecurityEventReason;
 import com.solesonic.service.security.SecurityEventLogger;
 import org.slf4j.Logger;
@@ -139,7 +141,7 @@ public class MpcSecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, BrokerIdentity brokerIdentity) {
         http
                 .exceptionHandling(config -> config
                         .accessDeniedHandler(accessDeniedHandler())
@@ -162,6 +164,9 @@ public class MpcSecurityConfig {
                                 )
                         )
                 );
+
+        //Agentic identity: remembers each caller's token so broker calls can be made as that user.
+        http.addFilterAfter(brokerIdentity.captureFilter(), BearerTokenAuthenticationFilter.class);
 
         http.cors(cors -> cors.configurationSource(corsConfigurationSource()));
 

@@ -66,6 +66,11 @@ Key properties (environment variables in parentheses)
   - spring.security.oauth2.client.registration.atlassian-token-broker.authorization-grant-type=client_credentials
   - spring.security.oauth2.client.registration.atlassian-token-broker.scope=(${ATLASSIAN_TOKEN_BROKER_SCOPES})
 
+- Broker calls as the user (agentic identity)
+  - solesonic.identity.broker=(${IDENTITY_BROKER:off}) — `off`: broker calls use the client-credentials token above (the service account names the user in the body). `observe`: each call uses the user's own token when it can, falling back to client credentials. `enforce`: only the user's own token; a call that can't be made as the user fails.
+  - solesonic.identity.broker-scope=aud-token-broker — the Keycloak client scope that gives the exchanged token audience `token-broker`.
+  - How: every authenticated MCP request's bearer token (llm-api's on-behalf-of token) is remembered per user, in memory, until it expires. A broker call for that user exchanges it at Keycloak (standard token exchange, as the atlassian-token-broker client) and sends the result, whose `sub` is the user. The broker client must be in the incoming token's audience: llm-api adds it with the `aud-mcp-token-broker` scope (`IDENTITY_MCP_EXCHANGE_SCOPE`). Graph work that runs longer than the user's token (about five minutes) falls back (observe) or fails (enforce).
+
 SSL profile (ssl)
 - src/main/resources/application-ssl.properties
   - server.ssl.key-alias=tomcat

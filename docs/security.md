@@ -35,6 +35,9 @@ Token acquisition (example - placeholder)
   - export TOKEN_URL=https://<issuer>/oauth2/token
   - curl -u "$CLIENT_ID:$CLIENT_SECRET" -d "grant_type=client_credentials&scope=<space-separated-scopes>" "$TOKEN_URL"
 
+Token broker identity
+- With `solesonic.identity.broker` set to `observe` or `enforce`, calls to the Atlassian and Google token brokers carry the user's own delegated token (audience `token-broker`, `sub` = the user) instead of this server's service account, so the broker can check it mints only for that user. See configuration.md, "Broker calls as the user".
+
 401 vs 403
 - 401 Unauthorized: Missing/invalid token; issuer or JWKS misconfigured; expired token
 - 403 Forbidden: Authenticated but lacking required authority (scope or group) for the tool

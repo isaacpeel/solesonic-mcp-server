@@ -1,5 +1,6 @@
 package com.solesonic.mcp.config.atlassian;
 
+import com.solesonic.mcp.security.identity.BrokerIdentity;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -42,7 +43,8 @@ public class AtlassianTokenBrokerClientConfig {
     @Bean
     @Qualifier(ATLASSIAN_TOKEN_BROKER_WEB_CLIENT)
     public WebClient atlassianTokenBrokerWebClient(JsonMapper jsonMapper,
-                                                   ReactiveOAuth2AuthorizedClientManager authorizedClientManager) {
+                                                   ReactiveOAuth2AuthorizedClientManager authorizedClientManager,
+                                                   BrokerIdentity brokerIdentity) {
         ServerOAuth2AuthorizedClientExchangeFilterFunction oauth2Client =
                 new ServerOAuth2AuthorizedClientExchangeFilterFunction(authorizedClientManager);
         oauth2Client.setDefaultClientRegistrationId(ATLASSIAN_TOKEN_BROKER);
@@ -58,6 +60,8 @@ public class AtlassianTokenBrokerClientConfig {
                     configurer.defaultCodecs().jacksonJsonDecoder(new JacksonJsonDecoder(jsonMapper));
                 })
                 .filter(oauth2Client)
+                //Runs after the client-credentials filter: swaps in the user's delegated token (agentic identity).
+                .filter(brokerIdentity.filter())
                 .build();
     }
 
