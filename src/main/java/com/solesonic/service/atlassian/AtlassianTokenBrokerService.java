@@ -1,5 +1,6 @@
 package com.solesonic.service.atlassian;
 
+import com.solesonic.mcp.security.identity.BrokerIdentity;
 import com.solesonic.model.atlassian.auth.TokenExchange;
 import com.solesonic.model.atlassian.auth.TokenResponse;
 import org.slf4j.Logger;
@@ -28,6 +29,7 @@ public class AtlassianTokenBrokerService {
         TokenExchange tokenExchange = new TokenExchange(userId, ATLASSIAN);
 
         return tokenBrokerWebClient.post()
+                .attribute(BrokerIdentity.BROKER_USER, userId)
                 .bodyValue(tokenExchange)
                 .retrieve()
                 .bodyToMono(TokenResponse.class)
