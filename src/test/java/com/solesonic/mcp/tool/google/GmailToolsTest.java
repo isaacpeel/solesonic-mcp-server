@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -117,6 +118,62 @@ class GmailToolsTest {
 
         GmailMessageListResponse result = new GmailTools(gmailMessageService)
                 .listGmailMessages(mcpSyncRequestContext, null);
+
+        assertTrue(result.note().contains("Connect Google in Solesonic settings"), result.note());
+        assertEquals(List.of(), result.messages());
+    }
+
+    @Test
+    void searchGmailMessages_passesTheTrimmedQueryAndClampedCountToTheService() {
+        when(gmailMessageService.searchMessages(eq(CALLER), eq("from:aersf.com receipt"), anyInt())).thenReturn(List.of());
+
+        new GmailTools(gmailMessageService).searchGmailMessages(mcpSyncRequestContext, "  from:aersf.com receipt ", 500);
+
+        verify(gmailMessageService).searchMessages(CALLER, "from:aersf.com receipt", MAXIMUM_MAX_RESULTS);
+    }
+
+    @Test
+    void searchGmailMessages_returnsTheMatches_withNoNote() {
+        List<GmailMessageSummary> summaries = List.of(
+                new GmailMessageSummary("m1", "Your AER order", "orders@aersf.com", "Mon, 18 Aug 2025"));
+
+        when(gmailMessageService.searchMessages(CALLER, "from:aersf.com", DEFAULT_MAX_RESULTS)).thenReturn(summaries);
+
+        GmailMessageListResponse result = new GmailTools(gmailMessageService)
+                .searchGmailMessages(mcpSyncRequestContext, "from:aersf.com", null);
+
+        assertNull(result.note());
+        assertEquals(summaries, result.messages());
+    }
+
+    @Test
+    void searchGmailMessages_reportsNoMatches_asANoteNamingTheQuery() {
+        when(gmailMessageService.searchMessages(CALLER, "from:nobody.example", DEFAULT_MAX_RESULTS)).thenReturn(List.of());
+
+        GmailMessageListResponse result = new GmailTools(gmailMessageService)
+                .searchGmailMessages(mcpSyncRequestContext, "from:nobody.example", null);
+
+        assertEquals("No Gmail messages match the query 'from:nobody.example'.", result.note());
+        assertEquals(List.of(), result.messages());
+    }
+
+    @Test
+    void searchGmailMessages_answersABlankQuery_withoutCallingGmail() {
+        GmailMessageListResponse result = new GmailTools(gmailMessageService)
+                .searchGmailMessages(mcpSyncRequestContext, "   ", null);
+
+        assertTrue(result.note().contains("search query is empty"), result.note());
+        assertEquals(List.of(), result.messages());
+        verifyNoInteractions(gmailMessageService);
+    }
+
+    @Test
+    void searchGmailMessages_asksTheUserToConnectGoogle_ratherThanFailing() {
+        when(gmailMessageService.searchMessages(CALLER, "receipt", DEFAULT_MAX_RESULTS))
+                .thenThrow(new GoogleReconnectRequiredException("No Google grant"));
+
+        GmailMessageListResponse result = new GmailTools(gmailMessageService)
+                .searchGmailMessages(mcpSyncRequestContext, "receipt", null);
 
         assertTrue(result.note().contains("Connect Google in Solesonic settings"), result.note());
         assertEquals(List.of(), result.messages());

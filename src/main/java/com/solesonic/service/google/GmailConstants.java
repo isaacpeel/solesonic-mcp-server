@@ -11,6 +11,8 @@ public class GmailConstants {
     public static final String ME = "me";
 
     public static final String LABEL_IDS_PARAM = "labelIds";
+    /** Gmail search syntax, the same as the Gmail search box (e.g. {@code from:shop.com receipt}). */
+    public static final String QUERY_PARAM = "q";
     public static final String MAX_RESULTS_PARAM = "maxResults";
     public static final String FORMAT_PARAM = "format";
     public static final String METADATA_HEADERS_PARAM = "metadataHeaders";
