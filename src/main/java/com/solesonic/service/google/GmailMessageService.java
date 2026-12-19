@@ -25,6 +25,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static com.solesonic.mcp.config.google.GoogleConstants.GOOGLE_API_WEB_CLIENT;
 import static com.solesonic.service.google.GmailConstants.*;
@@ -65,6 +67,18 @@ public class GmailMessageService {
         return listMessages(callerIdentity, labelId, maxResults);
     }
 
+    /**
+     * Messages matching a Gmail search query, newest first, across the whole mailbox (not only the
+     * inbox). Gmail leaves spam and trash out unless the query asks for them with {@code in:}.
+     */
+    public List<GmailMessageSummary> searchMessages(CallerIdentity callerIdentity, String query, int maxResults) {
+        log.info("Searching for the {} most recent messages matching a query", maxResults);
+
+        GmailMessageList messageList = listMessageIds(callerIdentity, null, query, maxResults);
+
+        return summarizeAll(callerIdentity, messageList, "query");
+    }
+
     /** A single message by id, for callers that already have one — e.g. resolving "email number N" from a prior list. */
     public GmailMessageSummary getMessageSummary(CallerIdentity callerIdentity, String messageId) {
         log.info("Retrieving message summary for id {}", messageId);
@@ -103,10 +117,15 @@ public class GmailMessageService {
     }
 
     private List<GmailMessageSummary> listMessages(CallerIdentity callerIdentity, String labelId, int maxResults) {
-        GmailMessageList messageList = listMessageIds(callerIdentity, labelId, maxResults);
+        GmailMessageList messageList = listMessageIds(callerIdentity, labelId, null, maxResults);
 
+        return summarizeAll(callerIdentity, messageList, "label '%s'".formatted(labelId));
+    }
+
+    /** @param source what the ids were listed by, for the log only */
+    private List<GmailMessageSummary> summarizeAll(CallerIdentity callerIdentity, GmailMessageList messageList, String source) {
         if (messageList == null || messageList.messages() == null || messageList.messages().isEmpty()) {
-            log.info("No messages returned for label '{}'", labelId);
+            log.info("No messages returned for {}", source);
 
             return List.of();
         }
@@ -123,27 +142,38 @@ public class GmailMessageService {
             }
         }
 
-        log.info("Summarized {} messages for label '{}'", summaries.size(), labelId);
+        log.info("Summarized {} messages for {}", summaries.size(), source);
 
         return summaries;
     }
 
-    private GmailMessageList listMessageIds(CallerIdentity callerIdentity, String labelId, int maxResults) {
+    /**
+     * Either filter may be null, and is then left off the request. The query goes in as a URI
+     * variable rather than a literal: Gmail's own syntax uses braces ({@code {from:a from:b}}),
+     * which a literal would have read as a template variable, and a variable is fully encoded.
+     */
+    private GmailMessageList listMessageIds(CallerIdentity callerIdentity, String labelId, String query, int maxResults) {
         String[] basePathSegments = {GMAIL_PATH, VERSION_PATH, USERS_PATH, ME, MESSAGES_PATH};
 
         return webClient.get()
-                .uri(uriBuilder -> uriBuilder
-                        .pathSegment(basePathSegments)
-                        .queryParam(LABEL_IDS_PARAM, labelId)
-                        .queryParam(MAX_RESULTS_PARAM, maxResults)
-                        .build())
+                .uri(uriBuilder -> {
+                    uriBuilder.pathSegment(basePathSegments)
+                            .queryParamIfPresent(LABEL_IDS_PARAM, Optional.ofNullable(labelId))
+                            .queryParam(MAX_RESULTS_PARAM, maxResults);
+
+                    if (query == null) {
+                        return uriBuilder.build();
+                    }
+
+                    return uriBuilder.queryParam(QUERY_PARAM, "{query}").build(Map.of("query", query));
+                })
                 .attributes(callerIdentity.requestAttributes())
                 .exchangeToMono(response -> {
                     if (response.statusCode().isError()) {
                         return response.bodyToMono(String.class)
                                 .defaultIfEmpty("")
                                 .flatMap(errorBody -> Mono.error(new GmailException(
-                                        "Failed to list messages for label '%s': %s".formatted(labelId, response.statusCode()),
+                                        "Failed to list messages: %s".formatted(response.statusCode()),
                                         errorBody)));
                     }
 

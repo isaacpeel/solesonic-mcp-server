@@ -50,8 +50,14 @@ Categories
     - Input: { "label": "<string>", "maxResults": <int, optional> } — defaults to 10, clamped to 1..25
     - Output: Same `GmailMessageListResponse` shape as `list_gmail_messages`; an unrecognized label, an empty result, and an unconnected Google account each surface as a `note` rather than an error
     - Requires: same Google account connection as `list_gmail_messages`.
+  - search_gmail_messages
+    - Description: Searches the whole mailbox (not only the inbox) with Gmail search syntax, the same as the Gmail search box (`from:shop.com receipt`, `subject:invoice after:2025/01/01`, `{from:a from:b}`), newest first. Spam and trash are left out unless the query asks for them with `in:`. Does not return message bodies; call `get_gmail_message_body` with a returned id to read one.
+    - Auth: ROLE_MCP-GMAIL-LIST
+    - Input: { "query": "<string>", "maxResults": <int, optional> } — defaults to 10, clamped to 1..25
+    - Output: Same `GmailMessageListResponse` shape as `list_gmail_messages`; a blank query, no matches, and an unconnected Google account each surface as a `note` rather than an error
+    - Requires: same Google account connection as `list_gmail_messages`.
   - get_gmail_message_body
-    - Description: Returns the body of a single Gmail message by id, for use after `list_gmail_messages` or `list_gmail_messages_by_label` has surfaced that id. Requests Gmail's `format=full` and walks the MIME tree for the best text part: the first `text/plain`, or the first `text/html` when the message carries no plain-text alternative.
+    - Description: Returns the body of a single Gmail message by id, for use after `list_gmail_messages`, `list_gmail_messages_by_label` or `search_gmail_messages` has surfaced that id. Requests Gmail's `format=full` and walks the MIME tree for the best text part: the first `text/plain`, or the first `text/html` when the message carries no plain-text alternative.
     - Auth: ROLE_MCP-GMAIL-LIST — the same authority as the listing tools, so granting it gives read access to message content, not only to subjects and senders
     - Input: { "messageId": "<string>", "maxCharacters": <int, optional> } — `maxCharacters` defaults to 20000, clamped to 1000..100000
     - Output: `GmailMessageBodyResponse` — `{ "note": "<string|null>", "message": { "id", "subject", "from", "date", "mimeType", "body" } }`. The body is returned **verbatim**, exactly as the chosen MIME part carried it; this server does not convert HTML to plain text, so `mimeType` tells the caller whether `body` is `text/plain` or raw `text/html` markup. `note` is `null` on a normal result; it carries an explanatory sentence (with `message` null) for an unknown id, a message with no readable text part, or an unconnected Google account. A body longer than the character limit is the one case that returns a `note` *and* the data — the note says it was truncated.
