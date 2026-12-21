@@ -7,29 +7,36 @@ Overview
 
 Categories
 
-- Jira Tools
-  - create_jira_issue
-    - Description: Guided workflow that creates a Jira issue from a plain-language request. Generates a summary, description, and acceptance criteria; resolves the assignee; then submits to Jira.
-    - Auth: ROLE_MCP-JIRA-CREATE
-    - Input: { "userMessage": "<string>" }
-    - Output: Formatted Markdown block with the new issue key, link, summary, description, acceptance criteria, and assignee
-  - get_jira_issue
-    - Description: Retrieves a Jira issue by its key or numeric ID.
-    - Auth: ROLE_MCP-JIRA-GET
-    - Input: { "issueId": "<string>" }
-    - Output: JiraIssue object
-  - delete_jira_issue
-    - Description: Deletes a Jira issue by its key or ID. Uses MCP elicitation to ask the user to confirm before the deletion is carried out.
-    - Auth: ROLE_MCP-JIRA-DELETE
-    - Input: { "keyOrIssueId": "<string>" }
-    - Output: Confirmation, decline, or cancellation message
-
-- Jira Agile Tools
-  - agile-workflow
-    - Description: Guided workflow for interacting with agile boards. Interprets a natural language question, identifies the relevant board, and returns board or issue data.
-    - Auth: ROLE_MCP-JIRA-AGILE-LIST
-    - Input: { "userMessage": "<string>" }
-    - Output: Board or issue data as text
+- Jira Tools (`JiraOperationTools`)
+  - Small, non-interactive operations for the Jira agents in solesonic-agents (`agents/jira-agent`), which plan,
+    draft and get the user's approval before they call a write. None of them elicits. llm-api does not offer them
+    to its chat model, so chat writes to Jira only through an agent's approval step.
+  - Every call is made as the caller (Atlassian token broker) and returns compact typed records
+    (`JiraToolResults`).
+  - Reads, `ROLE_MCP-JIRA-READ`:
+    - `jira_search` { jql, maxResults? (1..50, default 20), nextPageToken? } → `SearchResult` { jql, total, issues[], nextPageToken, isLast }
+    - `jira_count` { jql } → Jira's approximate count
+    - `jira_get_issue` { issueKey } → `IssueDetails`, with the description as plain text and the available transitions
+    - `jira_field_metadata` { project?, issueType? } → the project's issue types and, for one type, its fields (required, allowed values)
+    - `jira_assignable_users` { query? } → account id, display name, email
+    - `jira_boards` {} · `jira_sprints` { boardId, state? (default active,future) } · `jira_board_columns` { boardId }
+  - Writes, `ROLE_MCP-JIRA-WRITE` (`jira_delete_issue`: `ROLE_MCP-JIRA-DELETE`). Each takes a required
+    `idempotencyKey` (8 to 128 of `A-Za-z0-9_.:-`; the agents pass the approval's interrupt id) and returns a
+    `WriteResult` { operation, issueKeys, message, urls, replayed }:
+    - `jira_create_issue` { summary, projectKey?, issueType? (Story), description?, assigneeAccountId?, labels?, priority?, parentKey? }
+    - `jira_update_issue` { issueKey, summary?, description?, labels?, priority? }
+    - `jira_assign_issue` { issueKey, accountId? (omit to unassign) }
+    - `jira_transition_issue` { issueKeys (≤ 50), transition (id, transition name or target status name) }
+    - `jira_add_comment` { issueKey, text } · `jira_link_issues` { inwardIssueKey, outwardIssueKey, linkType? (Relates) }
+    - `jira_move_to_sprint` { sprintId, issueKeys } · `jira_move_to_backlog` { issueKeys }
+    - `jira_start_sprint` { sprintId, startDate, endDate } · `jira_complete_sprint` { sprintId }
+    - `jira_delete_issue` { issueKey }
+  - Idempotency: the first call with a key claims `mcp:jira:idem:<user>:<key>` in Redis and stores its result for
+    7 days; a repeat returns that result with `replayed: true` and writes nothing. A call while the first is still
+    running is refused; a failed write releases its key.
+  - Descriptions and comments are plain text: blank lines separate paragraphs and `- ` lines become bullets
+    (Atlassian Document Format is built here; nothing else in the text is interpreted).
+  - Agent tokens (`azp` = `agent-*`) must carry audience `solesonic-mcp` (`AgentAudienceValidator`).
 
 - Confluence Tools
   - create_confluence_page

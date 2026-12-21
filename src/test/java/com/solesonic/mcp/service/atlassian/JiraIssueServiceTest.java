@@ -1,8 +1,5 @@
 package com.solesonic.mcp.service.atlassian;
 
-import com.solesonic.agent.model.AssigneeLookupResult;
-import com.solesonic.agent.model.JiraIssueCreatePayload;
-import com.solesonic.mcp.exception.atlassian.JiraException;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.atlassian.jira.JiraIssue;
 import com.solesonic.model.atlassian.jira.Transitions;
@@ -12,7 +9,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.util.ReflectionTestUtils;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 import java.util.Optional;
@@ -31,7 +27,7 @@ class JiraIssueServiceTest {
     @BeforeEach
     void setUp() {
         backend = new RecordingExchangeFunction();
-        service = new JiraIssueService(backend.webClient(), JsonMapper.builder().build());
+        service = new JiraIssueService(backend.webClient());
         ReflectionTestUtils.setField(service, "cloudIdPath", "cloud-id");
     }
 
@@ -45,35 +41,6 @@ class JiraIssueServiceTest {
         assertEquals("ISSUE-1", result.key());
         assertEquals(Optional.of(CALLER), callerIdentityOf(backend.onlyRequest()));
         assertTrue(backend.onlyRequest().url().getPath().endsWith("/issue/ISSUE-1"));
-    }
-
-    @Test
-    void create_shouldPostIssue_parseJson_andCarryTheCaller() {
-        backend.respondWithJson("{\"id\":\"123\",\"key\":\"ISSUE-2\"}");
-
-        JiraIssue input = new JiraIssue.Builder().id("999").key("TEMP").build();
-        JiraIssue created = service.create(CALLER, input);
-
-        assertEquals("123", created.id());
-        assertEquals("ISSUE-2", created.key());
-        assertEquals(HttpMethod.POST, backend.onlyRequest().method());
-        assertEquals(Optional.of(CALLER), callerIdentityOf(backend.onlyRequest()));
-    }
-
-    @Test
-    void create_shouldThrowJiraException_withErrorDetails_whenJiraReturnsErrors() {
-        String errorJson = "{" +
-                "\"errorMessages\":[]," +
-                "\"errors\":{\"summary\":\"You must specify a summary of the issue.\"}" +
-                "}";
-        backend.respondWithJson(errorJson);
-
-        JiraIssue input = new JiraIssue.Builder().id("1").key("TEMP").build();
-
-        JiraException exception = assertThrows(JiraException.class, () -> service.create(CALLER, input));
-        assertTrue(exception.getMessage().contains("Jira issue creation failed"));
-        assertTrue(exception.getMessage().contains("summary: You must specify a summary of the issue."));
-        assertEquals(errorJson, exception.getResponseBody());
     }
 
     @Test
@@ -102,55 +69,4 @@ class JiraIssueServiceTest {
         assertEquals(Optional.of(CALLER), callerIdentityOf(backend.onlyRequest()));
     }
 
-    @Test
-    void convert_withoutAnAssignee_isRefused() {
-        JiraIssueCreatePayload payload = new JiraIssueCreatePayload("Login page", "Build it", List.of("It works"), null);
-
-        JiraException exception = assertThrows(JiraException.class, () -> service.convert(payload));
-
-        assertTrue(exception.getMessage().contains("without an assignee"));
-        assertTrue(exception.getMessage().contains("Login page"));
-        assertTrue(backend.requests().isEmpty());
-    }
-
-    @Test
-    void convert_withABlankAssigneeId_isRefused() {
-        AssigneeLookupResult blankAssignee = new AssigneeLookupResult(true, " ", "RESOLVED", "Nobody");
-        JiraIssueCreatePayload payload = new JiraIssueCreatePayload("Login page", "Build it", List.of("It works"), blankAssignee);
-
-        assertThrows(JiraException.class, () -> service.convert(payload));
-    }
-
-    @Test
-    void convert_withAnAssignee_setsTheAssigneeAccountId() {
-        AssigneeLookupResult assignee = new AssigneeLookupResult(true, "acc-1", "RESOLVED", "Bob");
-        JiraIssueCreatePayload payload = new JiraIssueCreatePayload("Login page", "Build it", List.of("It works"), assignee);
-
-        JiraIssue jiraIssue = service.convert(payload);
-
-        assertEquals("acc-1", jiraIssue.fields().assignee().accountId());
-        assertEquals("Login page", jiraIssue.fields().summary());
-        assertEquals(3, jiraIssue.fields().description().content().size());
-    }
-
-    @Test
-    void convert_withABlankSummary_isRefused() {
-        AssigneeLookupResult assignee = new AssigneeLookupResult(true, "acc-1", "RESOLVED", "Bob");
-        JiraIssueCreatePayload payload = new JiraIssueCreatePayload(" ", "Build it", List.of("It works"), assignee);
-
-        JiraException exception = assertThrows(JiraException.class, () -> service.convert(payload));
-
-        assertTrue(exception.getMessage().contains("without a summary"));
-        assertTrue(backend.requests().isEmpty());
-    }
-
-    @Test
-    void convert_withNoAcceptanceCriteria_omitsTheBulletListSection() {
-        AssigneeLookupResult assignee = new AssigneeLookupResult(true, "acc-1", "RESOLVED", "Bob");
-        JiraIssueCreatePayload payload = new JiraIssueCreatePayload("Login page", "Build it", List.of(), assignee);
-
-        JiraIssue jiraIssue = service.convert(payload);
-
-        assertEquals(1, jiraIssue.fields().description().content().size());
-    }
 }

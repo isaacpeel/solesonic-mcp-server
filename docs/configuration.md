@@ -41,18 +41,19 @@ Key properties (environment variables in parentheses)
   - jira.url.template=(${JIRA_URL_TEMPLATE})
   - solesonic.llm.jira.cloud.id.path=(${JIRA_CLOUD_ID_PATH})
   - solesonic.llm.jira.assignee.page-size=100
-    - Assignable users requested per page. A name search reads one page. The `create_jira_story` assignee picker pages through every assignable user, so this sets the request size, not a limit on the list. See ./elicitation.md.
+    - Assignable users requested per page (`jira_assignable_users` reads one page).
+  - solesonic.jira.default-project-id=(${JIRA_DEFAULT_PROJECT_ID:10000}) — the project `jira_create_issue`, `jira_field_metadata` and `jira_assignable_users` use when none is named.
+  - solesonic.identity.agent-client-prefix=agent- and solesonic.identity.agent-audience=solesonic-mcp — a token whose `azp` starts with the prefix must carry the audience.
 - Gmail
   - google.api.uri=https://gmail.googleapis.com
 
 - Redis
-  - Chat memory and graph checkpoints use the server set by `REDIS_HOST`/`REDIS_PORT`. Inside the Docker network that is `solesonic-mcp-redis:6379`.
+  - Chat memory and the Jira idempotency keys use the server set by `REDIS_HOST`/`REDIS_PORT`. Inside the Docker network that is `solesonic-mcp-redis:6379`.
   - The `local` profile overrides the port to 6380, the host port `docker/docker-compose.yml` publishes for `solesonic-mcp-redis`. Start it with `docker compose -f docker/docker-compose.yml up -d solesonic-mcp-redis`.
 
-- Graph checkpoints (Redis)
-  - Every LangGraph4j graph checkpoints to the same Redis server as `spring.data.redis.*`, through a separate Redisson client that connects lazily on the first checkpoint.
-  - All keys live under `mcp:checkpoint:`. A run's keys are deleted when it finishes; only a run paused for user input (the `create_jira_story` assignee picker) keeps its checkpoint until the user answers.
-  - solesonic.checkpoint.ttl=24h — a backstop expiry for checkpoints of runs abandoned mid-flight (for example, a crash). It does not bound normal runs.
+- Jira idempotency keys (Redis)
+  - A Redisson client on the same server as `spring.data.redis.*`, created lazily on the first Jira write.
+  - Keys `mcp:jira:idem:<user>:<idempotencyKey>`: `PENDING` for at most 10 minutes while a write runs, then the write's result for 7 days. See ./tools.md.
 
 - Google Token Broker (external service)
   - google.token.broker.uri=(${GOOGLE_TOKEN_BROKER_URL}) — the full endpoint path, e.g. https://api.example.com/broker/google/token
