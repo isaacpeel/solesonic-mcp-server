@@ -6,17 +6,28 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import reactor.netty.http.client.HttpClient;
+import reactor.netty.resources.ConnectionProvider;
 import org.springframework.http.codec.json.JacksonJsonDecoder;
 import org.springframework.http.codec.json.JacksonJsonEncoder;
 import org.springframework.web.reactive.function.client.WebClient;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.List;
 
 import static com.solesonic.mcp.config.atlassian.AtlassianConstants.ATLASSIAN_API_WEB_CLIENT;
 
 @Configuration
 public class AtlassianClientConfig {
+    /*
+     * Atlassian closes idle connections; a pooled one reused after that fails with "Connection reset by peer". Idle
+     * connections are dropped here first, and a read that still hits one is retried once (AtlassianConnectionRetry).
+     */
+    static final Duration MAX_IDLE = Duration.ofSeconds(20);
+    static final Duration MAX_LIFE = Duration.ofMinutes(5);
+
     @Value("${jira.api.uri}")
     private String atlassianApiUri;
 
@@ -33,7 +44,14 @@ public class AtlassianClientConfig {
     @Qualifier(ATLASSIAN_API_WEB_CLIENT)
     public WebClient atlassianApiWebClient(JsonMapper jsonMapper) {
 
+        ConnectionProvider pool = ConnectionProvider.builder("atlassian-api")
+                .maxIdleTime(MAX_IDLE)
+                .maxLifeTime(MAX_LIFE)
+                .evictInBackground(MAX_IDLE)
+                .build();
+
         return WebClient.builder()
+                .clientConnector(new ReactorClientHttpConnector(HttpClient.create(pool)))
                 .baseUrl(atlassianApiUri)
                 .defaultHeaders(httpHeaders -> {
                     httpHeaders.setContentType(MediaType.APPLICATION_JSON);
@@ -46,6 +64,7 @@ public class AtlassianClientConfig {
                 })
                 .filter(atlassianRequestAuthorizationFilter)
                 .filter(atlassianErrorResponseFilter)
+                .filter(new AtlassianConnectionRetry())
                 .build();
     }
 }

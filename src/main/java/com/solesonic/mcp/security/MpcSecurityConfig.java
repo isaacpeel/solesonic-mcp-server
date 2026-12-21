@@ -19,7 +19,10 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -95,10 +98,24 @@ public class MpcSecurityConfig {
         this.securityEventLogger = securityEventLogger;
     }
 
+    @Value("${solesonic.identity.agent-client-prefix:agent-}")
+    private String agentClientPrefix;
+
+    @Value("${solesonic.identity.agent-audience:solesonic-mcp}")
+    private String agentAudience;
+
     @Bean
     @ConditionalOnProperty(name = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri")
     public JwtDecoder jwtDecoder() {
-        return JwsAlgorithmPolicy.jwkSetDecoder(jwkSetUri, jwsAlgorithms);
+        JwtDecoder decoder = JwsAlgorithmPolicy.jwkSetDecoder(jwkSetUri, jwsAlgorithms);
+
+        //Agentic identity: a token an agent exchanged must have been exchanged for this server.
+        if (decoder instanceof NimbusJwtDecoder nimbusJwtDecoder) {
+            nimbusJwtDecoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefault(),
+                    new AgentAudienceValidator(agentClientPrefix, agentAudience)));
+        }
+
+        return decoder;
     }
 
     @Bean
