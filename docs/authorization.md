@@ -94,7 +94,7 @@ Example response (abbreviated):
 
 ```
 HTTP/1.1 401 Unauthorized
-WWW-Authenticate: Bearer resource_metadata="https://api.your-domain.example/.well-known/oauth-protected-resource", scope="openid profile email roles solesonic-mcp-audience mcp-roles"
+WWW-Authenticate: Bearer resource_metadata="https://api.your-domain.example/.well-known/oauth-protected-resource", scope="profile email roles solesonic-mcp-audience mcp-roles"
 Content-Type: application/json
 ```
 
@@ -115,7 +115,6 @@ Example JSON response:
     "https://auth.your-domain.example/realms/<realm>"
   ],
   "scopes_supported": [
-    "openid",
     "profile",
     "email",
     "roles",
