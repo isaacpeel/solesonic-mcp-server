@@ -167,4 +167,25 @@ class JiraOperationServiceTest {
         assertEquals("PROJ", details.project());
         assertEquals("Done", details.transitions().getFirst().toStatus());
     }
+
+    @Test
+    void details_listsTheAttachments() {
+        backend.respondWithJson("""
+                {"key":"PROJ-9","fields":{"summary":"S","attachment":[{"id":"501","filename":"trace.log","size":2048,
+                 "created":"2026-12-20T10:15:00.000+0000","mimeType":"text/plain","content":"https://x/501",
+                 "author":{"accountId":"acc-1","displayName":"Ana"}}]}}""");
+
+        IssueDetails details = service.details(CALLER, "PROJ-9");
+
+        assertTrue(backend.requests().getFirst().url().getQuery().contains("attachment"));
+        assertEquals(List.of(new AttachmentSummary("501", "trace.log", 2048L, "2026-12-20T10:15:00.000+0000", "Ana")),
+                details.attachments());
+    }
+
+    @Test
+    void details_withoutAttachments_hasAnEmptyList() {
+        backend.respondWithJson("{\"key\":\"PROJ-9\",\"fields\":{\"summary\":\"S\"}}");
+
+        assertEquals(List.of(), service.details(CALLER, "PROJ-9").attachments());
+    }
 }

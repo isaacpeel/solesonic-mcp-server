@@ -5,6 +5,7 @@ import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.atlassian.agile.BoardConfiguration;
 import com.solesonic.model.atlassian.agile.Boards;
 import com.solesonic.model.atlassian.agile.ColumnStatus;
+import com.solesonic.model.atlassian.jira.Attachment;
 import com.solesonic.model.atlassian.jira.Fields;
 import com.solesonic.model.atlassian.jira.JiraIssue;
 import com.solesonic.model.atlassian.jira.Transition;
@@ -46,7 +47,7 @@ public class JiraOperationService {
     static final List<String> SUMMARY_FIELDS = List.of("summary", "status", "issuetype", "priority", "assignee",
             "labels", "created", "updated");
     static final String DETAIL_FIELDS = "summary,status,issuetype,priority,assignee,reporter,labels,project,"
-            + "description,created,updated";
+            + "description,created,updated,attachment";
 
     private static final String SEARCH = "search";
     private static final String JQL = "jql";
@@ -193,7 +194,15 @@ public class JiraOperationService {
                 fields.created(),
                 fields.updated(),
                 transitions(callerIdentity, key),
+                attachments(fields),
                 url(issue.key()));
+    }
+
+    private static List<AttachmentSummary> attachments(Fields fields) {
+        return Objects.requireNonNullElse(fields.attachment(), List.<Attachment>of()).stream()
+                .map(attachment -> new AttachmentSummary(attachment.id(), attachment.filename(), attachment.size(),
+                        attachment.created(), displayName(attachment.author())))
+                .toList();
     }
 
     List<TransitionOption> transitions(CallerIdentity callerIdentity, String issueKey) {
