@@ -35,6 +35,7 @@ Key properties (environment variables in parentheses)
 - Web Search (Tavily)
   - websearch.provider=tavily
   - tavily.api.key=(${TAVILY_API_KEY})
+  - tavily.api.backup-key=(${TAVILY_BACKUP_API_KEY:}) (optional; used when the first key's plan limit is reached)
   - tavily.api.endpoint=(${TAVILY_API_ENDPOINT:https://api.tavily.com/search})
   - websearch.default.max-results=10
   - websearch.advanced.max-results=25

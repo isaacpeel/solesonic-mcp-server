@@ -23,6 +23,9 @@ public class TavilyClientConfig {
     @Value("${tavily.api.key}")
     private String tavilyApiKey;
 
+    @Value("${tavily.api.backup-key:}")
+    private String tavilyBackupApiKey;
+
     @Bean
     @Qualifier(TAVILY_API_WEB_CLIENT)
     public WebClient tavilyApiWebClient(JsonMapper jsonMapper) {
@@ -33,6 +36,7 @@ public class TavilyClientConfig {
                     httpHeaders.setAccept(List.of(MediaType.APPLICATION_JSON));
                     httpHeaders.setBearerAuth(tavilyApiKey);
                 })
+                .filter(new TavilyBackupKeyFilter(tavilyBackupApiKey))
                 .codecs(configurer -> {
                     configurer.defaultCodecs().jacksonJsonEncoder(new JacksonJsonEncoder(jsonMapper));
                     configurer.defaultCodecs().jacksonJsonDecoder(new JacksonJsonDecoder(jsonMapper));
