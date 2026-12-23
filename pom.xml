@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.0</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
     <groupId>com.solesonic</groupId>
@@ -55,12 +55,9 @@
 
     <properties>
         <java.version>25</java.version>
-        <spring-ai.version>2.1.0</spring-ai.version>
+        <spring-ai.version>2.1.1</spring-ai.version>
         <redisson.version>4.8.0</redisson.version>
         <jackson-bom.version>3.2.3</jackson-bom.version>
-        <netty.version>4.2.19.Final</netty.version>
-        <logback.version>1.6.5</logback.version>
-        <tomcat.version>11.0.27</tomcat.version>
         <jackson-2-bom.version>2.22.3</jackson-2-bom.version>
     </properties>
 
