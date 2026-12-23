@@ -31,7 +31,11 @@ public final class JiraToolResults {
     public record TransitionOption(String id, String name, String toStatus) {
     }
 
-    /** One issue with its description as plain text and the transitions available from its status. */
+    /** A file on an issue; {@code size} is in bytes and {@code author} is a display name. */
+    public record AttachmentSummary(String id, String fileName, Long size, String created, String author) {
+    }
+
+    /** One issue with its description as plain text, its files and the transitions available from its status. */
     public record IssueDetails(String key,
                                String summary,
                                String status,
@@ -46,6 +50,7 @@ public final class JiraToolResults {
                                String created,
                                String updated,
                                List<TransitionOption> transitions,
+                               List<AttachmentSummary> attachments,
                                String url) {
     }
 

@@ -36,6 +36,7 @@ class AtlassianErrorResponseFilterTest {
 
         JiraException exception = assertThrows(JiraException.class, response::block);
         assertTrue(exception.getMessage().contains("401"));
+        assertEquals(401, exception.getStatusCode());
         assertTrue(exception.getMessage().contains("/rest/agile/1.0/board"));
         assertTrue(exception.getMessage().contains("Client must be authenticated"));
         assertEquals("Client must be authenticated to access this resource.", exception.getResponseBody());

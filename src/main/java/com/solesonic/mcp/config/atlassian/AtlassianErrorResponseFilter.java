@@ -44,7 +44,8 @@ public class AtlassianErrorResponseFilter implements ExchangeFilterFunction {
                                     request.url().getPath(),
                                     response.statusCode(),
                                     AtlassianErrorMessages.summarize(jsonMapper, body)),
-                            body)));
+                            body,
+                            response.statusCode().value())));
         });
     }
 }

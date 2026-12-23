@@ -16,7 +16,7 @@ Categories
   - Reads, `ROLE_MCP-JIRA-READ`:
     - `jira_search` { jql, maxResults? (1..50, default 20), nextPageToken? } → `SearchResult` { jql, total, issues[], nextPageToken, isLast }
     - `jira_count` { jql } → Jira's approximate count
-    - `jira_get_issue` { issueKey } → `IssueDetails`, with the description as plain text and the available transitions
+    - `jira_get_issue` { issueKey } → `IssueDetails`, with the description as plain text, the available transitions and the attachments (id, fileName, size in bytes, created, author)
     - `jira_field_metadata` { project?, issueType? } → the project's issue types and, for one type, its fields (required, allowed values)
     - `jira_assignable_users` { query? } → account id, display name, email
     - `jira_boards` {} · `jira_sprints` { boardId, state? (default active,future) } · `jira_board_columns` { boardId }
@@ -28,6 +28,10 @@ Categories
     - `jira_assign_issue` { issueKey, accountId? (omit to unassign) }
     - `jira_transition_issue` { issueKeys (≤ 50), transition (id, transition name or target status name) }
     - `jira_add_comment` { issueKey, text } · `jira_link_issues` { inwardIssueKey, outwardIssueKey, linkType? (Relates) }
+    - `jira_add_attachment` { issueKey, attachmentId (the chat attachment's UUID) }: reads the file from llm-api as the
+      user and uploads it. One file per call. Refused before anything goes to Jira when it is over
+      `solesonic.jira.attachment.max-size`, empty, or not what its type says
+    - `jira_delete_attachment` { issueKey, attachmentId (Jira's numeric id) }: only a file the user added themselves
     - `jira_move_to_sprint` { sprintId, issueKeys } · `jira_move_to_backlog` { issueKeys }
     - `jira_start_sprint` { sprintId, startDate, endDate } · `jira_complete_sprint` { sprintId }
     - `jira_delete_issue` { issueKey }

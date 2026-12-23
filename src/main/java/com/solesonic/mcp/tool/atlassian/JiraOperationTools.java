@@ -2,6 +2,7 @@ package com.solesonic.mcp.tool.atlassian;
 
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.atlassian.jira.operation.JiraToolResults.*;
+import com.solesonic.service.atlassian.JiraAttachmentService;
 import com.solesonic.service.atlassian.JiraIdempotencyStore;
 import com.solesonic.service.atlassian.JiraOperationService;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -36,6 +37,8 @@ public class JiraOperationTools {
     public static final String JIRA_ASSIGN_ISSUE = "jira_assign_issue";
     public static final String JIRA_TRANSITION_ISSUE = "jira_transition_issue";
     public static final String JIRA_ADD_COMMENT = "jira_add_comment";
+    public static final String JIRA_ADD_ATTACHMENT = "jira_add_attachment";
+    public static final String JIRA_DELETE_ATTACHMENT = "jira_delete_attachment";
     public static final String JIRA_LINK_ISSUES = "jira_link_issues";
     public static final String JIRA_MOVE_TO_SPRINT = "jira_move_to_sprint";
     public static final String JIRA_MOVE_TO_BACKLOG = "jira_move_to_backlog";
@@ -53,10 +56,13 @@ public class JiraOperationTools {
     private static final String ISSUE_KEYS = "The issue keys, like [\"PROJ-42\", \"PROJ-43\"]; at most 50.";
 
     private final JiraOperationService jiraOperationService;
+    private final JiraAttachmentService jiraAttachmentService;
     private final JiraIdempotencyStore idempotencyStore;
 
-    public JiraOperationTools(JiraOperationService jiraOperationService, JiraIdempotencyStore idempotencyStore) {
+    public JiraOperationTools(JiraOperationService jiraOperationService, JiraAttachmentService jiraAttachmentService,
+                              JiraIdempotencyStore idempotencyStore) {
         this.jiraOperationService = jiraOperationService;
+        this.jiraAttachmentService = jiraAttachmentService;
         this.idempotencyStore = idempotencyStore;
     }
 
@@ -78,7 +84,7 @@ public class JiraOperationTools {
     }
 
     @PreAuthorize(READ)
-    @McpTool(name = JIRA_GET_ISSUE, description = "Gets one Jira issue: its fields, its description as text and the transitions available from its status.")
+    @McpTool(name = JIRA_GET_ISSUE, description = "Gets one Jira issue: its fields, its description as text, its attachments and the transitions available from its status.")
     public IssueDetails getIssue(@McpToolParam(description = ISSUE_KEY) String issueKey) {
         return jiraOperationService.details(CallerIdentity.requireCurrent(), issueKey);
     }
@@ -232,6 +238,26 @@ public class JiraOperationTools {
             @McpToolParam(description = "The numeric sprint id.") String sprintId) {
         CallerIdentity caller = CallerIdentity.requireCurrent();
         return idempotencyStore.once(caller, idempotencyKey, () -> jiraOperationService.completeSprint(caller, sprintId));
+    }
+
+    @PreAuthorize(WRITE)
+    @McpTool(name = JIRA_ADD_ATTACHMENT, description = "Attaches one file from the user's chat to an issue. Call once per file.")
+    public WriteResult addAttachment(
+            @McpToolParam(description = IDEMPOTENCY_KEY) String idempotencyKey,
+            @McpToolParam(description = ISSUE_KEY) String issueKey,
+            @McpToolParam(description = "The chat attachment's id (a UUID), not a Jira id.") String attachmentId) {
+        CallerIdentity caller = CallerIdentity.requireCurrent();
+        return idempotencyStore.once(caller, idempotencyKey, () -> jiraAttachmentService.add(caller, issueKey, attachmentId));
+    }
+
+    @PreAuthorize(WRITE)
+    @McpTool(name = JIRA_DELETE_ATTACHMENT, description = "Removes an attachment the user added from an issue. Permanent; someone else's is refused.")
+    public WriteResult deleteAttachment(
+            @McpToolParam(description = IDEMPOTENCY_KEY) String idempotencyKey,
+            @McpToolParam(description = ISSUE_KEY) String issueKey,
+            @McpToolParam(description = "The attachment's numeric Jira id, from jira_get_issue.") String attachmentId) {
+        CallerIdentity caller = CallerIdentity.requireCurrent();
+        return idempotencyStore.once(caller, idempotencyKey, () -> jiraAttachmentService.delete(caller, issueKey, attachmentId));
     }
 
     @PreAuthorize(DELETE)

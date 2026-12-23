@@ -28,6 +28,9 @@ public class AtlassianClientConfig {
     static final Duration MAX_IDLE = Duration.ofSeconds(20);
     static final Duration MAX_LIFE = Duration.ofMinutes(5);
 
+    /** An issue lists all its attachments, which can pass the 256 KB default. */
+    static final int MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+
     @Value("${jira.api.uri}")
     private String atlassianApiUri;
 
@@ -58,6 +61,7 @@ public class AtlassianClientConfig {
                     httpHeaders.setAccept(List.of(MediaType.APPLICATION_JSON));
                 })
                 .codecs(configurer -> {
+                    configurer.defaultCodecs().maxInMemorySize(MAX_RESPONSE_BYTES);
                     configurer.defaultCodecs().jacksonJsonEncoder(new JacksonJsonEncoder(jsonMapper));
                     configurer.defaultCodecs().jacksonJsonDecoder(new JacksonJsonDecoder(jsonMapper));
 

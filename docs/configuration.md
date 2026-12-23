@@ -60,6 +60,11 @@ Key properties (environment variables in parentheses)
   - A Redisson client on the same server as `spring.data.redis.*`, created lazily on the first Jira write.
   - Keys `mcp:jira:idem:<user>:<idempotencyKey>`: `PENDING` for at most 10 minutes while a write runs, then the write's result for 7 days. See ./tools.md.
 
+- Jira attachments
+  - solesonic.chat.attachment.uri=(${CHAT_ATTACHMENT_URL}) — required. llm-api's `/broker/attachments` endpoint, the full path up to the id, e.g. https://api.example.com/<base-uri>/broker/attachments
+  - Called only with the user's delegated token, so attaching files needs `solesonic.identity.broker` set to `observe` or `enforce` (below).
+  - solesonic.jira.attachment.max-size=(${JIRA_ATTACHMENT_MAX_SIZE:20MB}) — the largest file sent to Jira; each upload is held in memory. Raising it above 20 MB has no effect unless the chat's own upload limits rise too: the UI's `MAX_UPLOAD_BYTES`, llm-api's `spring.servlet.multipart.*` and nginx's `client_max_body_size`. Jira has its own limit as well.
+
 - Google Token Broker (external service)
   - google.token.broker.uri=(${GOOGLE_TOKEN_BROKER_URL}) — the full endpoint path, e.g. https://api.example.com/broker/google/token
   - Reuses the atlassian-token-broker client credentials registration below; there are no separate Google client-id/secret properties. The service account behind that client needs the `token-mint-gmail` role.

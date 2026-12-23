@@ -62,7 +62,7 @@ public record Fields(
         String customfield_10008,
         String customfield_10009,
         String aggregatetimeestimate,
-        List<String> attachment,
+        List<Attachment> attachment,
         @McpToolParam(description = "The summary for the jira issue.") String summary,
         User creator,
         List<String> subtasks,
