@@ -22,11 +22,16 @@ Key properties (environment variables in parentheses)
   - spring.ai.mcp.server.version=1.0.0
   - spring.ai.mcp.server.type=sync
 - MCP server session timeouts
-  - spring.ai.mcp.server.request-timeout=600s
+  - spring.ai.mcp.server.request-timeout=1000s
     - Bounds server-initiated requests (elicitation, sampling, roots). Does not affect tool execution or inbound client requests.
     - Spring AI defaults to 20s, which is shorter than a human takes to answer a confirmation prompt. The late answer then comes back as HTTP 500 on POST /mcp — see ./elicitation.md.
     - Keep it in application.properties so every profile inherits it, not in a single profile.
   - spring.ai.mcp.server.streamable-http.keep-alive-interval=600s
+  - spring.ai.mcp.server.streamable-http.session-idle-timeout (Spring AI default 30m, not set here)
+    - A session with no client request for this long is dropped; the client must then start a new one. Replies to keep-alive pings count as requests, so keep this longer than the keep-alive interval. Pings only reach a client that holds its event stream open.
+    - Idle sessions are checked for once per timeout, so one can last almost twice as long. `0` disables expiry; don't, as sessions then never expire (CVE-2026-59490).
+  - spring.ai.mcp.server.streamable-http.max-sessions (Spring AI default 10000, not set here)
+  - Request bodies over 16 MiB are rejected with HTTP 413. No property changes this limit.
 - Web Search (Tavily)
   - websearch.provider=tavily
   - tavily.api.key=(${TAVILY_API_KEY})
