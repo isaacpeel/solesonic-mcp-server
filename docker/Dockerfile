@@ -1,4 +1,4 @@
-FROM amazoncorretto:27-jdk
+FROM amazoncorretto:25-jdk
 
 WORKDIR /app
 
