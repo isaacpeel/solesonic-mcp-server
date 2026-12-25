@@ -4,6 +4,7 @@ import com.solesonic.mcp.exception.google.GmailLabelNotFoundException;
 import com.solesonic.mcp.exception.google.GmailMessageNotFoundException;
 import com.solesonic.mcp.exception.google.GoogleReconnectRequiredException;
 import com.solesonic.mcp.security.identity.CallerIdentity;
+import com.solesonic.mcp.tool.general.CallerTimeZone;
 import com.solesonic.model.google.gmail.GmailMessageBody;
 import com.solesonic.model.google.gmail.GmailMessageBodyResponse;
 import com.solesonic.model.google.gmail.GmailMessageListResponse;
@@ -17,7 +18,13 @@ import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+
+import static java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+import static java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME;
 
 @SuppressWarnings("unused")
 @Service
@@ -140,7 +147,7 @@ public class GmailTools {
             return GmailMessageListResponse.note(EMPTY_INBOX_MESSAGE);
         }
 
-        return GmailMessageListResponse.of(summaries);
+        return GmailMessageListResponse.of(inCallersZone(summaries, mcpSyncRequestContext));
     }
 
     @PreAuthorize("hasAuthority('ROLE_MCP-GMAIL-LIST')")
@@ -175,7 +182,7 @@ public class GmailTools {
             return GmailMessageListResponse.note(EMPTY_LABEL_MESSAGE.formatted(label));
         }
 
-        GmailMessageListResponse gmailMessageListResponse = GmailMessageListResponse.of(summaries);
+        GmailMessageListResponse gmailMessageListResponse = GmailMessageListResponse.of(inCallersZone(summaries, mcpSyncRequestContext));
         log.info("Returning response with {} messages", gmailMessageListResponse.messages().size());
         return gmailMessageListResponse;
 
@@ -214,7 +221,7 @@ public class GmailTools {
             return GmailMessageListResponse.note(NO_SEARCH_RESULTS_MESSAGE.formatted(trimmedQuery));
         }
 
-        return GmailMessageListResponse.of(summaries);
+        return GmailMessageListResponse.of(inCallersZone(summaries, mcpSyncRequestContext));
     }
 
     @PreAuthorize("hasAuthority('ROLE_MCP-GMAIL-LIST')")
@@ -249,21 +256,54 @@ public class GmailTools {
             return GmailMessageBodyResponse.note(NO_TEXT_BODY_MESSAGE.formatted(messageId));
         }
 
+        String date = inZone(messageBody.date(), CallerTimeZone.of(mcpSyncRequestContext));
+
         if (messageBody.body().length() <= characterLimit) {
-            return GmailMessageBodyResponse.of(messageBody);
+            return GmailMessageBodyResponse.of(new GmailMessageBody(messageBody.id(), messageBody.subject(), messageBody.from(),
+                    date, messageBody.mimeType(), messageBody.body()));
         }
 
         GmailMessageBody truncatedBody = new GmailMessageBody(
                 messageBody.id(),
                 messageBody.subject(),
                 messageBody.from(),
-                messageBody.date(),
+                date,
                 messageBody.mimeType(),
                 truncate(messageBody.body(), characterLimit));
 
         log.info("Truncated the body of message {} to {} characters", messageId, characterLimit);
 
         return GmailMessageBodyResponse.truncated(TRUNCATED_BODY_MESSAGE.formatted(characterLimit), truncatedBody);
+    }
+
+    private static List<GmailMessageSummary> inCallersZone(List<GmailMessageSummary> summaries, McpSyncRequestContext requestContext) {
+        ZoneId zone = CallerTimeZone.of(requestContext);
+
+        return summaries.stream()
+                .map(summary -> new GmailMessageSummary(summary.id(), summary.subject(), summary.from(), inZone(summary.date(), zone)))
+                .toList();
+    }
+
+    /**
+     * A message's {@code Date} header in {@code zone}, as ISO-8601 with its offset. A header that can't be
+     * parsed is returned as it is. The header may end with the zone's name in brackets, which the parser refuses.
+     */
+    static String inZone(String dateHeader, ZoneId zone) {
+        try {
+            return ZonedDateTime.parse(withoutTrailingComment(dateHeader.strip()), RFC_1123_DATE_TIME)
+                    .withZoneSameInstant(zone)
+                    .format(ISO_OFFSET_DATE_TIME);
+        } catch (DateTimeParseException dateTimeParseException) {
+            log.debug("Leaving an unparseable Date header as it is - {}", dateTimeParseException.getMessage());
+
+            return dateHeader;
+        }
+    }
+
+    private static String withoutTrailingComment(String dateHeader) {
+        int commentStart = dateHeader.lastIndexOf('(');
+
+        return dateHeader.endsWith(")") && commentStart > 0 ? dateHeader.substring(0, commentStart).strip() : dateHeader;
     }
 
     /**
