@@ -53,7 +53,7 @@ Categories
     - Description: Lists the most recent messages in the caller's Gmail inbox, newest first. Message bodies are never returned — call `get_gmail_message_body` with a returned id to read one message's contents.
     - Auth: ROLE_MCP-GMAIL-LIST
     - Input: { "maxResults": <int, optional> } — defaults to 10, clamped to 1..25
-    - Output: `GmailMessageListResponse` — `{ "note": "<string|null>", "messages": [{ "id", "subject", "from", "date" }, ...] }`. `note` is `null` on a normal result; it carries an explanatory sentence (and an empty `messages` array) for an empty inbox or an unconnected Google account rather than an error. The model decides how to present the data — this server returns structured data, not pre-formatted prose or Markdown.
+    - Output: `GmailMessageListResponse` — `{ "note": "<string|null>", "messages": [{ "id", "subject", "from", "date" }, ...] }`. `note` is `null` on a normal result; it carries an explanatory sentence (and an empty `messages` array) for an empty inbox or an unconnected Google account rather than an error. `date` is the message's date in the caller's zone, as ISO-8601 with its offset; when the header can't be parsed, it is the raw `Date` header. The model decides how to present the data — this server returns structured data, not pre-formatted prose or Markdown.
     - Requires: the caller must have connected their Google account through solesonic-llm-api's consent flow (`GET /google/auth/uri`). If they have not, the tool answers with a `note` asking them to connect it.
   - list_gmail_messages_by_label
     - Description: Lists the most recent messages under a specific Gmail label, newest first — a system label like `STARRED`/`IMPORTANT`, or a user-created label by its display name. Does not return message bodies — call `get_gmail_message_body` with a returned id to read one message's contents.
@@ -71,7 +71,7 @@ Categories
     - Description: Returns the body of a single Gmail message by id, for use after `list_gmail_messages`, `list_gmail_messages_by_label` or `search_gmail_messages` has surfaced that id. Requests Gmail's `format=full` and walks the MIME tree for the best text part: the first `text/plain`, or the first `text/html` when the message carries no plain-text alternative.
     - Auth: ROLE_MCP-GMAIL-LIST — the same authority as the listing tools, so granting it gives read access to message content, not only to subjects and senders
     - Input: { "messageId": "<string>", "maxCharacters": <int, optional> } — `maxCharacters` defaults to 20000, clamped to 1000..100000
-    - Output: `GmailMessageBodyResponse` — `{ "note": "<string|null>", "message": { "id", "subject", "from", "date", "mimeType", "body" } }`. The body is returned **verbatim**, exactly as the chosen MIME part carried it; this server does not convert HTML to plain text, so `mimeType` tells the caller whether `body` is `text/plain` or raw `text/html` markup. `note` is `null` on a normal result; it carries an explanatory sentence (with `message` null) for an unknown id, a message with no readable text part, or an unconnected Google account. A body longer than the character limit is the one case that returns a `note` *and* the data — the note says it was truncated.
+    - Output: `GmailMessageBodyResponse` — `{ "note": "<string|null>", "message": { "id", "subject", "from", "date", "mimeType", "body" } }`. The body is returned **verbatim**, exactly as the chosen MIME part carried it; this server does not convert HTML to plain text, so `mimeType` tells the caller whether `body` is `text/plain` or raw `text/html` markup. `date` follows the caller's zone, as in the lists above. `note` is `null` on a normal result; it carries an explanatory sentence (with `message` null) for an unknown id, a message with no readable text part, or an unconnected Google account. A body longer than the character limit is the one case that returns a `note` *and* the data — the note says it was truncated.
     - Requires: same Google account connection as `list_gmail_messages`.
 
 - Xero Tools
@@ -107,20 +107,22 @@ Categories
 
 - Date and Time Tools
   - get_current_date
-    - Description: Returns the current date in ISO format (YYYY-MM-DD). Defaults to UTC if no timezone is provided.
+    - Description: Returns the current date in ISO format (YYYY-MM-DD). With no `timezone`, uses the caller's zone (see below).
     - Auth: ROLE_MCP-TIME
     - Input: { "timezone": "<string, optional>" } (e.g., "America/New_York", "Europe/London")
     - Output: { "date": "<string>", "timezone": "<string>" }
   - get_current_time
-    - Description: Returns the current time in ISO format (HH:mm:ss.SSS). Defaults to UTC if no timezone is provided.
+    - Description: Returns the current time in ISO format (HH:mm:ss.SSS). With no `timezone`, uses the caller's zone (see below).
     - Auth: ROLE_MCP-TIME
     - Input: { "timezone": "<string, optional>" }
     - Output: { "time": "<string>", "timezone": "<string>" }
   - get_current_date_time
-    - Description: Returns the current date and time in ISO format (YYYY-MM-DDTHH:mm:ss.SSS). Defaults to UTC if no timezone is provided.
+    - Description: Returns the current date and time in ISO format (YYYY-MM-DDTHH:mm:ss.SSS). With no `timezone`, uses the caller's zone (see below).
     - Auth: ROLE_MCP-TIME
     - Input: { "timezone": "<string, optional>" }
     - Output: { "dateTime": "<string>", "timezone": "<string>" }
+
+  - The caller's zone is the IANA name in the request's `_meta` under `solesonic/timeZone`, which solesonic-llm-api sends. Without one it is US Eastern (`America/New_York`); an unknown name counts as none and logs a warning. The Gmail tools use it too.
 
 - Utility Tools
   - weather_lookup

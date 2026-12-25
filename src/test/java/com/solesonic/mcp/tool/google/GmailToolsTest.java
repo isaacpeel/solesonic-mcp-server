@@ -20,8 +20,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.solesonic.mcp.tool.google.GmailTools.DEFAULT_MAX_CHARACTERS;
@@ -34,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -369,5 +373,65 @@ class GmailToolsTest {
 
         assertEquals("x".repeat(999), truncated);
         assertFalse(Character.isHighSurrogate(truncated.charAt(truncated.length() - 1)));
+    }
+
+    private String listedDate(String header, Object zone) {
+        when(mcpSyncRequestContext.requestMeta()).thenReturn(zone == null ? Map.of() : Map.of("solesonic/timeZone", zone));
+        when(gmailMessageService.listInboxMessages(CALLER, DEFAULT_MAX_RESULTS))
+                .thenReturn(List.of(new GmailMessageSummary("m1", "Hi", "ada@example.com", header)));
+
+        return new GmailTools(gmailMessageService).listGmailMessages(mcpSyncRequestContext, null).messages().getFirst().date();
+    }
+
+    @Test
+    void aMessagesDateIsInTheCallersZone() {
+        assertEquals("2026-12-24T20:15:00-07:00", listedDate("Fri, 25 Dec 2026 03:15:00 +0000", "America/Denver"));
+        assertEquals("2026-07-01T06:00:00-06:00", listedDate("Wed, 1 Jul 2026 14:00:00 +0200 (CEST)", "America/Denver"));
+        assertEquals("2026-12-24T20:15:00-07:00", listedDate("Fri, 25 Dec 2026 03:15:00 GMT", "America/Denver"));
+    }
+
+    @Test
+    void labelledAndSearchedMessagesAreInTheCallersZoneToo() {
+        List<GmailMessageSummary> summaries = List.of(
+                new GmailMessageSummary("m1", "Hi", "ada@example.com", "Fri, 25 Dec 2026 03:15:00 +0000"));
+        when(mcpSyncRequestContext.requestMeta()).thenReturn(Map.of("solesonic/timeZone", "Asia/Tokyo"));
+        when(gmailMessageService.listMessagesByLabel(CALLER, "STARRED", DEFAULT_MAX_RESULTS)).thenReturn(summaries);
+        when(gmailMessageService.searchMessages(CALLER, "from:ada", DEFAULT_MAX_RESULTS)).thenReturn(summaries);
+        GmailTools gmailTools = new GmailTools(gmailMessageService);
+
+        assertEquals("2026-12-25T12:15:00+09:00",
+                gmailTools.listGmailMessagesByLabel(mcpSyncRequestContext, "STARRED", null).messages().getFirst().date());
+        assertEquals("2026-12-25T12:15:00+09:00",
+                gmailTools.searchGmailMessages(mcpSyncRequestContext, "from:ada", null).messages().getFirst().date());
+    }
+
+    @Test
+    void aDateIsEasternWithoutAKnownZoneAndLeftAsItIsWhenItCantBeParsed() {
+        String header = "Fri, 25 Dec 2026 03:15:00 +0000";
+
+        assertEquals("2026-12-24T22:15:00-05:00", listedDate(header, null));
+        assertEquals("2026-12-24T22:15:00-05:00", listedDate(header, "Mars/Olympus"));
+        assertEquals("sometime in May", listedDate("sometime in May", "America/Denver"));
+        assertEquals("", listedDate("", "America/Denver"));
+    }
+
+    @Test
+    void aStrangersPaddedDateIsReadQuickly() {
+        String header = "a" + " ".repeat(200_000) + "a";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertEquals(header, GmailTools.inZone(header, ZoneId.of("Asia/Tokyo"))));
+    }
+
+    @Test
+    void aMessageBodysDateIsInTheCallersZone_truncatedOrNot() {
+        when(mcpSyncRequestContext.requestMeta()).thenReturn(Map.of("solesonic/timeZone", "Asia/Tokyo"));
+        when(gmailMessageService.getMessageBody(CALLER, "m1")).thenReturn(new GmailMessageBody("m1", "Hi", "ada@example.com",
+                "Fri, 25 Dec 2026 03:15:00 +0000", "text/plain", "x".repeat(MINIMUM_MAX_CHARACTERS + 1)));
+        GmailTools gmailTools = new GmailTools(gmailMessageService);
+
+        assertEquals("2026-12-25T12:15:00+09:00",
+                gmailTools.getGmailMessageBody(mcpSyncRequestContext, "m1", null).message().date());
+        assertEquals("2026-12-25T12:15:00+09:00",
+                gmailTools.getGmailMessageBody(mcpSyncRequestContext, "m1", MINIMUM_MAX_CHARACTERS).message().date());
     }
 }
