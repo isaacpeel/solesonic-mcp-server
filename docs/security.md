@@ -12,6 +12,7 @@ Authentication
 - Configure issuer or JWKS:
   - spring.security.oauth2.resourceserver.jwt.issuer-uri
   - or spring.security.oauth2.resourceserver.jwt.jwk-set-uri
+- Signature algorithms: `spring.security.oauth2.resourceserver.jwt.jws-algorithms` (`JWT_JWS_ALGORITHMS`, default `ES256`). RSA (`RS*`, `PS*`) is treated as broken: configuring it fails startup, and RSA-signed tokens are rejected even while the issuer still publishes an RSA key
 - Supply the token via Authorization: Bearer <JWT>
 
 Authorization
@@ -33,6 +34,9 @@ Token acquisition (example - placeholder)
   - export CLIENT_SECRET=<client-secret>
   - export TOKEN_URL=https://<issuer>/oauth2/token
   - curl -u "$CLIENT_ID:$CLIENT_SECRET" -d "grant_type=client_credentials&scope=<space-separated-scopes>" "$TOKEN_URL"
+
+Token broker identity
+- With `solesonic.identity.broker` set to `observe` or `enforce`, calls to the Atlassian and Google token brokers carry the user's own delegated token (audience `token-broker`, `sub` = the user) instead of this server's service account, so the broker can check it mints only for that user. See configuration.md, "Broker calls as the user".
 
 401 vs 403
 - 401 Unauthorized: Missing/invalid token; issuer or JWKS misconfigured; expired token
@@ -56,7 +60,7 @@ Caller identity on outbound calls
 - The user a request acts for travels as data, not ambient thread state: each tool captures the JWT subject once as a `CallerIdentity`, puts it in graph state, and passes it to every Atlassian and Gmail service call, which attaches it to the outgoing request
 - `AtlassianRequestAuthorizationFilter` and `GoogleRequestAuthorizationFilter` read the caller only from that request attribute, so graph nodes and fan-out work on pooled threads (which carry no security context) still act as the right user
 - A request without a caller fails with a clear error instead of going out unauthenticated. With `solesonic.agent.security.enabled=false` there is no caller, so Jira, Confluence and Gmail tools fail
-- Only the user id is stored in graph checkpoints — never an access token; tokens are brokered fresh for every call
+- Only the user id is carried with the work — never an access token; tokens are brokered fresh for every call
 - Checkpoint threads for resumable runs are scoped to caller and conversation, so one user can never resume another user's paused run
 - Non-2xx Atlassian responses surface as errors carrying the HTTP status and Atlassian's message, rather than as JSON decoding failures
 

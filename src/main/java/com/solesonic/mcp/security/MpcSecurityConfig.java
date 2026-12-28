@@ -1,5 +1,7 @@
 package com.solesonic.mcp.security;
 
+import com.solesonic.mcp.security.identity.BrokerIdentity;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import com.solesonic.model.security.SecurityEventReason;
 import com.solesonic.service.security.SecurityEventLogger;
 import org.slf4j.Logger;
@@ -17,7 +19,9 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
@@ -74,6 +78,9 @@ public class MpcSecurityConfig {
     @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}")
     private String jwkSetUri;
 
+    @Value("${" + JwsAlgorithmPolicy.PROPERTY + ":" + JwsAlgorithmPolicy.DEFAULT + "}")
+    private List<String> jwsAlgorithms;
+
     @Value("${cors.allowed.origins}")
     private List<String> allowedOrigins;
 
@@ -91,10 +98,24 @@ public class MpcSecurityConfig {
         this.securityEventLogger = securityEventLogger;
     }
 
+    @Value("${solesonic.identity.agent-client-prefix:agent-}")
+    private String agentClientPrefix;
+
+    @Value("${solesonic.identity.agent-audience:solesonic-mcp}")
+    private String agentAudience;
+
     @Bean
     @ConditionalOnProperty(name = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri")
     public JwtDecoder jwtDecoder() {
-        return NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        JwtDecoder decoder = JwsAlgorithmPolicy.jwkSetDecoder(jwkSetUri, jwsAlgorithms);
+
+        //Agentic identity: a token an agent exchanged must have been exchanged for this server.
+        if (decoder instanceof NimbusJwtDecoder nimbusJwtDecoder) {
+            nimbusJwtDecoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefault(),
+                    new AgentAudienceValidator(agentClientPrefix, agentAudience)));
+        }
+
+        return decoder;
     }
 
     @Bean
@@ -137,7 +158,7 @@ public class MpcSecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, BrokerIdentity brokerIdentity) {
         http
                 .exceptionHandling(config -> config
                         .accessDeniedHandler(accessDeniedHandler())
@@ -160,6 +181,9 @@ public class MpcSecurityConfig {
                                 )
                         )
                 );
+
+        //Agentic identity: remembers each caller's token so broker calls can be made as that user.
+        http.addFilterAfter(brokerIdentity.captureFilter(), BearerTokenAuthenticationFilter.class);
 
         http.cors(cors -> cors.configurationSource(corsConfigurationSource()));
 

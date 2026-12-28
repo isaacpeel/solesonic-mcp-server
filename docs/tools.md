@@ -7,29 +7,40 @@ Overview
 
 Categories
 
-- Jira Tools
-  - create_jira_issue
-    - Description: Guided workflow that creates a Jira issue from a plain-language request. Generates a summary, description, and acceptance criteria; resolves the assignee; then submits to Jira.
-    - Auth: ROLE_MCP-JIRA-CREATE
-    - Input: { "userMessage": "<string>" }
-    - Output: Formatted Markdown block with the new issue key, link, summary, description, acceptance criteria, and assignee
-  - get_jira_issue
-    - Description: Retrieves a Jira issue by its key or numeric ID.
-    - Auth: ROLE_MCP-JIRA-GET
-    - Input: { "issueId": "<string>" }
-    - Output: JiraIssue object
-  - delete_jira_issue
-    - Description: Deletes a Jira issue by its key or ID. Uses MCP elicitation to ask the user to confirm before the deletion is carried out.
-    - Auth: ROLE_MCP-JIRA-DELETE
-    - Input: { "keyOrIssueId": "<string>" }
-    - Output: Confirmation, decline, or cancellation message
-
-- Jira Agile Tools
-  - agile-workflow
-    - Description: Guided workflow for interacting with agile boards. Interprets a natural language question, identifies the relevant board, and returns board or issue data.
-    - Auth: ROLE_MCP-JIRA-AGILE-LIST
-    - Input: { "userMessage": "<string>" }
-    - Output: Board or issue data as text
+- Jira Tools (`JiraOperationTools`)
+  - Small, non-interactive operations for the Jira agents in solesonic-agents (`agents/jira-agent`), which plan,
+    draft and get the user's approval before they call a write. None of them elicits. llm-api does not offer them
+    to its chat model, so chat writes to Jira only through an agent's approval step.
+  - Every call is made as the caller (Atlassian token broker) and returns compact typed records
+    (`JiraToolResults`).
+  - Reads, `ROLE_MCP-JIRA-READ`:
+    - `jira_search` { jql, maxResults? (1..50, default 20), nextPageToken? } → `SearchResult` { jql, total, issues[], nextPageToken, isLast }
+    - `jira_count` { jql } → Jira's approximate count
+    - `jira_get_issue` { issueKey } → `IssueDetails`, with the description as plain text, the available transitions and the attachments (id, fileName, size in bytes, created, author)
+    - `jira_field_metadata` { project?, issueType? } → the project's issue types and, for one type, its fields (required, allowed values)
+    - `jira_assignable_users` { query? } → account id, display name, email
+    - `jira_boards` {} · `jira_sprints` { boardId, state? (default active,future) } · `jira_board_columns` { boardId }
+  - Writes, `ROLE_MCP-JIRA-WRITE` (`jira_delete_issue`: `ROLE_MCP-JIRA-DELETE`). Each takes a required
+    `idempotencyKey` (8 to 128 of `A-Za-z0-9_.:-`; the agents pass the approval's interrupt id) and returns a
+    `WriteResult` { operation, issueKeys, message, urls, replayed }:
+    - `jira_create_issue` { summary, projectKey?, issueType? (Story), description?, assigneeAccountId?, labels?, priority?, parentKey? }
+    - `jira_update_issue` { issueKey, summary?, description?, labels?, priority? }
+    - `jira_assign_issue` { issueKey, accountId? (omit to unassign) }
+    - `jira_transition_issue` { issueKeys (≤ 50), transition (id, transition name or target status name) }
+    - `jira_add_comment` { issueKey, text } · `jira_link_issues` { inwardIssueKey, outwardIssueKey, linkType? (Relates) }
+    - `jira_add_attachment` { issueKey, attachmentId (the chat attachment's UUID) }: reads the file from llm-api as the
+      user and uploads it. One file per call. Refused before anything goes to Jira when it is over
+      `solesonic.jira.attachment.max-size`, empty, or not what its type says
+    - `jira_delete_attachment` { issueKey, attachmentId (Jira's numeric id) }: only a file the user added themselves
+    - `jira_move_to_sprint` { sprintId, issueKeys } · `jira_move_to_backlog` { issueKeys }
+    - `jira_start_sprint` { sprintId, startDate, endDate } · `jira_complete_sprint` { sprintId }
+    - `jira_delete_issue` { issueKey }
+  - Idempotency: the first call with a key claims `mcp:jira:idem:<user>:<key>` in Redis and stores its result for
+    7 days; a repeat returns that result with `replayed: true` and writes nothing. A call while the first is still
+    running is refused; a failed write releases its key.
+  - Descriptions and comments are plain text: blank lines separate paragraphs and `- ` lines become bullets
+    (Atlassian Document Format is built here; nothing else in the text is interpreted).
+  - Agent tokens (`azp` = `agent-*`) must carry audience `solesonic-mcp` (`AgentAudienceValidator`).
 
 - Confluence Tools
   - create_confluence_page
@@ -42,7 +53,7 @@ Categories
     - Description: Lists the most recent messages in the caller's Gmail inbox, newest first. Message bodies are never returned — call `get_gmail_message_body` with a returned id to read one message's contents.
     - Auth: ROLE_MCP-GMAIL-LIST
     - Input: { "maxResults": <int, optional> } — defaults to 10, clamped to 1..25
-    - Output: `GmailMessageListResponse` — `{ "note": "<string|null>", "messages": [{ "id", "subject", "from", "date" }, ...] }`. `note` is `null` on a normal result; it carries an explanatory sentence (and an empty `messages` array) for an empty inbox or an unconnected Google account rather than an error. The model decides how to present the data — this server returns structured data, not pre-formatted prose or Markdown.
+    - Output: `GmailMessageListResponse` — `{ "note": "<string|null>", "messages": [{ "id", "subject", "from", "date" }, ...] }`. `note` is `null` on a normal result; it carries an explanatory sentence (and an empty `messages` array) for an empty inbox or an unconnected Google account rather than an error. `date` is the message's date in the caller's zone, as ISO-8601 with its offset; when the header can't be parsed, it is the raw `Date` header. The model decides how to present the data — this server returns structured data, not pre-formatted prose or Markdown.
     - Requires: the caller must have connected their Google account through solesonic-llm-api's consent flow (`GET /google/auth/uri`). If they have not, the tool answers with a `note` asking them to connect it.
   - list_gmail_messages_by_label
     - Description: Lists the most recent messages under a specific Gmail label, newest first — a system label like `STARRED`/`IMPORTANT`, or a user-created label by its display name. Does not return message bodies — call `get_gmail_message_body` with a returned id to read one message's contents.
@@ -50,11 +61,17 @@ Categories
     - Input: { "label": "<string>", "maxResults": <int, optional> } — defaults to 10, clamped to 1..25
     - Output: Same `GmailMessageListResponse` shape as `list_gmail_messages`; an unrecognized label, an empty result, and an unconnected Google account each surface as a `note` rather than an error
     - Requires: same Google account connection as `list_gmail_messages`.
+  - search_gmail_messages
+    - Description: Searches the whole mailbox (not only the inbox) with Gmail search syntax, the same as the Gmail search box (`from:shop.com receipt`, `subject:invoice after:2025/01/01`, `{from:a from:b}`), newest first. Spam and trash are left out unless the query asks for them with `in:`. Does not return message bodies; call `get_gmail_message_body` with a returned id to read one.
+    - Auth: ROLE_MCP-GMAIL-LIST
+    - Input: { "query": "<string>", "maxResults": <int, optional> } — defaults to 10, clamped to 1..25
+    - Output: Same `GmailMessageListResponse` shape as `list_gmail_messages`; a blank query, no matches, and an unconnected Google account each surface as a `note` rather than an error
+    - Requires: same Google account connection as `list_gmail_messages`.
   - get_gmail_message_body
-    - Description: Returns the body of a single Gmail message by id, for use after `list_gmail_messages` or `list_gmail_messages_by_label` has surfaced that id. Requests Gmail's `format=full` and walks the MIME tree for the best text part: the first `text/plain`, or the first `text/html` when the message carries no plain-text alternative.
+    - Description: Returns the body of a single Gmail message by id, for use after `list_gmail_messages`, `list_gmail_messages_by_label` or `search_gmail_messages` has surfaced that id. Requests Gmail's `format=full` and walks the MIME tree for the best text part: the first `text/plain`, or the first `text/html` when the message carries no plain-text alternative.
     - Auth: ROLE_MCP-GMAIL-LIST — the same authority as the listing tools, so granting it gives read access to message content, not only to subjects and senders
     - Input: { "messageId": "<string>", "maxCharacters": <int, optional> } — `maxCharacters` defaults to 20000, clamped to 1000..100000
-    - Output: `GmailMessageBodyResponse` — `{ "note": "<string|null>", "message": { "id", "subject", "from", "date", "mimeType", "body" } }`. The body is returned **verbatim**, exactly as the chosen MIME part carried it; this server does not convert HTML to plain text, so `mimeType` tells the caller whether `body` is `text/plain` or raw `text/html` markup. `note` is `null` on a normal result; it carries an explanatory sentence (with `message` null) for an unknown id, a message with no readable text part, or an unconnected Google account. A body longer than the character limit is the one case that returns a `note` *and* the data — the note says it was truncated.
+    - Output: `GmailMessageBodyResponse` — `{ "note": "<string|null>", "message": { "id", "subject", "from", "date", "mimeType", "body" } }`. The body is returned **verbatim**, exactly as the chosen MIME part carried it; this server does not convert HTML to plain text, so `mimeType` tells the caller whether `body` is `text/plain` or raw `text/html` markup. `date` follows the caller's zone, as in the lists above. `note` is `null` on a normal result; it carries an explanatory sentence (with `message` null) for an unknown id, a message with no readable text part, or an unconnected Google account. A body longer than the character limit is the one case that returns a `note` *and* the data — the note says it was truncated.
     - Requires: same Google account connection as `list_gmail_messages`.
 
 - Xero Tools
@@ -90,20 +107,22 @@ Categories
 
 - Date and Time Tools
   - get_current_date
-    - Description: Returns the current date in ISO format (YYYY-MM-DD). Defaults to UTC if no timezone is provided.
+    - Description: Returns the current date in ISO format (YYYY-MM-DD). With no `timezone`, uses the caller's zone (see below).
     - Auth: ROLE_MCP-TIME
     - Input: { "timezone": "<string, optional>" } (e.g., "America/New_York", "Europe/London")
     - Output: { "date": "<string>", "timezone": "<string>" }
   - get_current_time
-    - Description: Returns the current time in ISO format (HH:mm:ss.SSS). Defaults to UTC if no timezone is provided.
+    - Description: Returns the current time in ISO format (HH:mm:ss.SSS). With no `timezone`, uses the caller's zone (see below).
     - Auth: ROLE_MCP-TIME
     - Input: { "timezone": "<string, optional>" }
     - Output: { "time": "<string>", "timezone": "<string>" }
   - get_current_date_time
-    - Description: Returns the current date and time in ISO format (YYYY-MM-DDTHH:mm:ss.SSS). Defaults to UTC if no timezone is provided.
+    - Description: Returns the current date and time in ISO format (YYYY-MM-DDTHH:mm:ss.SSS). With no `timezone`, uses the caller's zone (see below).
     - Auth: ROLE_MCP-TIME
     - Input: { "timezone": "<string, optional>" }
     - Output: { "dateTime": "<string>", "timezone": "<string>" }
+
+  - The caller's zone is the IANA name in the request's `_meta` under `solesonic/timeZone`, which solesonic-llm-api sends. Without one it is US Eastern (`America/New_York`); an unknown name counts as none and logs a warning. The Gmail tools use it too.
 
 - Utility Tools
   - weather_lookup
