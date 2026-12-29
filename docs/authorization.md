@@ -192,6 +192,12 @@ That is separate from the caller's token and is a common cause of a Gmail tool f
 whose own roles are correct.
 
 
+The `github_*` tools check no role: each has `isAuthenticated()`, and GitHub decides what the caller's own
+account may read, write or delete. The caller needs a connected GitHub account (Solesonic settings,
+Connections). A `404` from GitHub is reported as "permission denied or not found", so the answer doesn't
+confirm that a private repository exists.
+
+
 ## CORS and browsers
 
 To facilitate browser-based clients discovering the metadata and reading the challenge header:

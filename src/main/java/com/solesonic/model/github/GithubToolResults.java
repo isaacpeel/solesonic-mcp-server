@@ -1,0 +1,56 @@
+package com.solesonic.model.github;
+
+import java.util.List;
+
+/**
+ * What the {@code github_*} tools return.
+ */
+public final class GithubToolResults {
+
+    private GithubToolResults() {
+    }
+
+    /**
+     * {@code state} is open, closed or merged. {@code reviewStatus} is changes_requested, approved or none, from each
+     * reviewer's latest verdict.
+     */
+    public record PullRequestDetails(String repository, Integer number, String title, String author, String state,
+                                     boolean draft, String headSha, String reviewStatus) {
+    }
+
+    public record PullRequestSummary(Integer number, String title, String author, String created) {
+    }
+
+    /** {@code latestCommit} is null for an empty repository. */
+    public record RepositoryState(String repository, String defaultBranch, CommitSummary latestCommit, Long openIssues) {
+    }
+
+    public record CommitSummary(String sha, String message, String author, String date) {
+    }
+
+    /** A branch or a tag. */
+    public record RefSummary(String name, String sha) {
+    }
+
+    public record ReleaseSummary(Long id, String tag, String title, String url, boolean draft) {
+    }
+
+    /** {@code truncated} is true when GitHub has more items than were read. */
+    public record PullRequestList(String repository, List<PullRequestSummary> pullRequests, boolean truncated) {
+    }
+
+    public record RefList(String repository, List<RefSummary> refs, boolean truncated) {
+    }
+
+    public record ReleaseList(String repository, List<ReleaseSummary> releases, boolean truncated) {
+    }
+
+    /** What a write or delete did; {@code replayed} is true when an earlier call with the same key did it. */
+    public record GithubWriteResult(String action, String repository, String message, String sha, String url,
+                                    Long releaseId, boolean replayed) {
+
+        public GithubWriteResult asReplayed() {
+            return new GithubWriteResult(action, repository, message, sha, url, releaseId, true);
+        }
+    }
+}

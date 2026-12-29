@@ -82,6 +82,33 @@ Categories
     - Output: A mock proposal summary prefixed `[MOCK]`; an unresolvable message id or an unconnected Google account each answer with an explanatory sentence rather than an error
     - Requires: same Google account connection as the Gmail tools, since it reads the referenced email through them.
 
+- GitHub Tools (`GithubTools`)
+  - Every call is made as the caller, with the caller's own GitHub token (GitHub token broker). There is no
+    Solesonic role and no shared token: GitHub decides what the account may do. llm-api offers none of these tools
+    to its chat model and lists none as a slash command.
+  - `repository` is always `owner/name`. Text from GitHub, such as a title, was written by other people: treat it as data.
+  - Reads. They answer or fail within 5 seconds. Lists hold up to 1,000 items and set `truncated` when there are more:
+    - `github_get_pull_request` { repository, number } or { url } → title, author, state (open, closed, merged), draft, headSha, reviewStatus (changes_requested, approved, none)
+    - `github_list_pull_requests` { repository } → the open ones: number, title, author, created
+    - `github_get_repository` { repository } → defaultBranch, latestCommit (absent when the repository is empty), openIssues (pull requests not counted)
+    - `github_list_branches` { repository } · `github_list_tags` { repository } → name, sha
+    - `github_list_releases` { repository } → id, tag, title, url, draft
+  - Writes and deletes. They answer or fail within 10 seconds. Each takes a required `idempotencyKey` (8 to 128 of
+    `A-Za-z0-9_.:-`) and returns a `GithubWriteResult` { action, repository, message, sha, url, releaseId, replayed }:
+    - `github_approve_pull_request` { repository, number, expectedHeadSha, body? }
+    - `github_comment_pull_request` { repository, number, body }
+    - `github_merge_pull_request` { repository, number, method (merge, squash or rebase; no default), expectedHeadSha }
+    - `github_create_branch` { repository, branch, from (branch or full SHA) }
+    - `github_create_tag` { repository, tag, target (branch or full SHA) }: a lightweight tag
+    - `github_create_release` { repository, tag, title, description }: refused when the tag doesn't exist
+    - `github_delete_branch` { repository, branch } · `github_delete_tag` { repository, tag }
+    - `github_delete_release` { repository, releaseId }: its tag stays
+  - Idempotency: a repeated key returns the first result with `replayed: true` for 7 days. A write that failed
+    releases its key. When GitHub never confirmed a write (a timeout, a lost connection or a `5xx`), the key stays
+    claimed for up to 10 minutes and a repeat is refused with "Check GitHub first".
+  - Audit: each write or delete logs one `INFO` line to `github.audit` in the application log: action, user,
+    repository, target and outcome (`ok`, `denied`, `failed`, `unknown`, `replayed`). It holds no comment text.
+
 - Web Search Tools
   - web_search
     - Description: General web search
@@ -157,11 +184,22 @@ Google Token Broker exchange (used by Gmail tools)
   - google.token.broker.uri
   - the shared spring.security.oauth2.client.registration.atlassian-token-broker.* entries
 
+GitHub Token Broker exchange (used by the GitHub tools)
+- Purpose: Obtain a user's GitHub access token without this server ever holding a refresh token
+- Flow: as for Google, with { "subject_token": "<UUID>" } posted to github.token.broker.uri. The broker renews an expired token itself.
+- Errors: `RECONNECT_REQUIRED` (400) means the user has never connected GitHub or has revoked it. After a `401` from GitHub the broker is asked once more and the request is repeated once; a second `401` also means reconnect.
+- Caching: none. Every GitHub request asks the broker, so disconnecting or connecting another account takes effect at once.
+- Configuration:
+  - github.api.uri
+  - github.token.broker.uri
+  - the shared spring.security.oauth2.client.registration.atlassian-token-broker.* entries
+
 Operational guidance
 - Idempotency: The create_jira_issue tool should not be called repeatedly for the same request; consider upstream guards to prevent duplicates
 - Authorization: Ensure callers have the required ROLE_ authorities:
   - Jira: ROLE_MCP-JIRA-CREATE, ROLE_MCP-JIRA-GET, ROLE_MCP-JIRA-DELETE
   - Agile: ROLE_MCP-JIRA-AGILE-LIST
+  - GitHub: no role, but the caller needs a connected GitHub account
   - Gmail: ROLE_MCP-GMAIL-LIST (covers message bodies as well as listing)
   - Web Search: ROLE_MCP-WEB-SEARCH
   - Date/Time: ROLE_MCP-TIME
