@@ -45,6 +45,11 @@ public final class GithubApi {
     public record Commit(String sha, CommitDetails commit) {
     }
 
+    /** GitHub sends at most 250 commits and 300 files. */
+    public record Compared(@JsonProperty("total_commits") Integer totalCommits, List<Commit> commits,
+                           List<ChangedFile> files) {
+    }
+
     public record SearchCount(@JsonProperty("total_count") Long totalCount) {
     }
 

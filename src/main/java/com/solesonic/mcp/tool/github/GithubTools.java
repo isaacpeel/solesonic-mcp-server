@@ -2,6 +2,7 @@ package com.solesonic.mcp.tool.github;
 
 import com.solesonic.mcp.exception.github.GithubFailureException;
 import com.solesonic.mcp.security.identity.CallerIdentity;
+import com.solesonic.model.github.GithubToolResults.Comparison;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
 import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
@@ -40,6 +41,7 @@ public class GithubTools {
 
     public static final String GITHUB_GET_PULL_REQUEST = "github_get_pull_request";
     public static final String GITHUB_GET_PULL_REQUEST_FILES = "github_get_pull_request_files";
+    public static final String GITHUB_COMPARE_BRANCHES = "github_compare_branches";
     public static final String GITHUB_LIST_PULL_REQUESTS = "github_list_pull_requests";
     public static final String GITHUB_LIST_REPOSITORIES = "github_list_repositories";
     public static final String GITHUB_GET_REPOSITORY = "github_get_repository";
@@ -89,6 +91,15 @@ public class GithubTools {
             @McpToolParam(description = REPOSITORY) String repository,
             @McpToolParam(description = NUMBER) Integer number) {
         return githubService.pullRequestFiles(CallerIdentity.requireCurrent(), repository, number);
+    }
+
+    @PreAuthorize(SIGNED_IN)
+    @McpTool(name = GITHUB_COMPARE_BRANCHES, description = "Gets what a branch changed since it left another: up to 250 commits and 300 files, with their diffs, up to 200,000 characters in all. patchOmitted marks a file whose diff is left out.")
+    public Comparison compareBranches(
+            @McpToolParam(description = REPOSITORY) String repository,
+            @McpToolParam(description = "The branch, tag or full commit SHA with the changes.") String head,
+            @McpToolParam(required = false, description = "What to compare it with: a branch, tag or full commit SHA. The repository's default branch when left out.") String base) {
+        return githubService.compare(CallerIdentity.requireCurrent(), repository, base, head);
     }
 
     @PreAuthorize(SIGNED_IN)

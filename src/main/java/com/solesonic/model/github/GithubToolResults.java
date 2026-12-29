@@ -57,6 +57,14 @@ public final class GithubToolResults {
     public record PullRequestFiles(String repository, Integer number, List<PullRequestFile> files, boolean truncated) {
     }
 
+    /**
+     * What {@code head} changed since it left {@code base}. The commits, with their whole messages, may be fewer than
+     * {@code totalCommits}; {@code truncated} is true when there may be more files.
+     */
+    public record Comparison(String repository, String base, String head, Integer totalCommits,
+                             List<CommitSummary> commits, List<PullRequestFile> files, boolean truncated) {
+    }
+
     public record RefList(String repository, List<RefSummary> refs, boolean truncated) {
     }
 

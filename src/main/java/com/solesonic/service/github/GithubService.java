@@ -6,6 +6,7 @@ import com.solesonic.mcp.security.github.GithubWriteAttempt;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubApi.ChangedFile;
 import com.solesonic.model.github.GithubApi.Commit;
+import com.solesonic.model.github.GithubApi.Compared;
 import com.solesonic.model.github.GithubApi.CreatedReview;
 import com.solesonic.model.github.GithubApi.GitRef;
 import com.solesonic.model.github.GithubApi.Merge;
@@ -21,6 +22,7 @@ import com.solesonic.model.github.GithubApi.SearchCount;
 import com.solesonic.model.github.GithubApi.Sha;
 import com.solesonic.model.github.GithubApi.User;
 import com.solesonic.model.github.GithubToolResults.CommitSummary;
+import com.solesonic.model.github.GithubToolResults.Comparison;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
 import com.solesonic.model.github.GithubToolResults.PullRequestFile;
@@ -77,6 +79,8 @@ public class GithubService {
 
     private static final int PAGE_SIZE = 100;
     private static final int MAX_PAGES = 10;
+    /** GitHub's limit for a comparison. */
+    private static final int MAX_COMPARED_FILES = 300;
     /** Of all diffs in one answer, so that a language model can read them together. */
     private static final int MAX_PATCH_CHARACTERS = 200_000;
 
@@ -177,6 +181,29 @@ public class GithubService {
         return read(list(caller, ChangedFile.class, REPO + "/pulls/{number}/files?", name.owner(), name.name(), number)
                 .map(listed -> new PullRequestFiles(name.toString(), number, withinTheSizeLimit(listed.items()),
                         listed.truncated())));
+    }
+
+    /** Without a base, compares with the repository's default branch. */
+    public Comparison compare(CallerIdentity caller, String repository, String base, String head) {
+        RepositoryName name = repositoryName(repository);
+        requireRef(head, "head");
+        boolean named = StringUtils.isNotBlank(base);
+        if (named) {
+            requireRef(base, "base");
+        }
+
+        Mono<String> from = named
+                ? Mono.just(base)
+                : get(caller, Repository.class, REPO, name.owner(), name.name()).map(Repository::defaultBranch);
+
+        return read(from.flatMap(found -> get(caller, Compared.class, REPO + "/compare/{base}...{head}",
+                name.owner(), name.name(), found, head)
+                .map(compared -> new Comparison(name.toString(), found, head, compared.totalCommits(),
+                        compared.commits().stream()
+                                .map(commit -> commitSummary(commit, commit.commit().message()))
+                                .toList(),
+                        withinTheSizeLimit(compared.files()),
+                        compared.files().size() >= MAX_COMPARED_FILES))));
     }
 
     /** Whole diffs in GitHub's order, up to the first that would pass the limit. */
@@ -569,7 +596,11 @@ public class GithubService {
     }
 
     private static CommitSummary commitSummary(Commit commit) {
-        return new CommitSummary(commit.sha(), commit.commit().message().lines().findFirst().orElse(""),
+        return commitSummary(commit, commit.commit().message().lines().findFirst().orElse(""));
+    }
+
+    private static CommitSummary commitSummary(Commit commit, String message) {
+        return new CommitSummary(commit.sha(), message,
                 commit.commit().author() == null ? null : commit.commit().author().name(),
                 commit.commit().author() == null ? null : commit.commit().author().date());
     }

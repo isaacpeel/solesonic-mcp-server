@@ -8,6 +8,8 @@ import com.solesonic.mcp.exception.github.GithubFailureException;
 import com.solesonic.mcp.exception.github.GithubFailureException.Outcome;
 import com.solesonic.mcp.security.github.GithubRequestAuthorizationFilter;
 import com.solesonic.mcp.security.identity.CallerIdentity;
+import com.solesonic.model.github.GithubToolResults.CommitSummary;
+import com.solesonic.model.github.GithubToolResults.Comparison;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
 import com.solesonic.model.github.GithubToolResults.PullRequestFile;
@@ -307,6 +309,42 @@ class GithubServiceTest {
                 failure(() -> service(SHORT).pullRequestFiles(CALLER, REPOSITORY, 12)).getMessage());
 
         assertThrows(McpToolFailureException.class, () -> service().pullRequestFiles(CALLER, REPOSITORY, 0));
+    }
+
+    // --- a branch's changes --------------------------------------------------------------------------------
+
+    private static final String COMPARED = """
+            {"total_commits":3,"commits":[{"sha":"%s","commit":{"message":"Fix it\\n\\nDetails","author":{"name":"Ada","date":"2026-12-01T00:00:00Z"}}}],
+             "files":[%s]}""";
+
+    @Test
+    void compare_givesWholeMessagesAndDiffs() {
+        on("GET " + REPO + "/compare/main...feature%2Fx", 200, COMPARED.formatted(SHA, file("a.py", "+a") + "," + file("b.png", null)));
+
+        Comparison comparison = service().compare(CALLER, REPOSITORY, "main", "feature/x");
+
+        assertEquals(new Comparison(REPOSITORY, "main", "feature/x", 3,
+                List.of(new CommitSummary(SHA, "Fix it\n\nDetails", "Ada", "2026-12-01T00:00:00Z")),
+                List.of(new PullRequestFile("a.py", null, "modified", 2, 1, "+a", false),
+                        new PullRequestFile("b.png", null, "modified", 2, 1, null, true)), false), comparison);
+    }
+
+    @Test
+    void compare_withoutABase_usesTheDefaultBranch() {
+        on("GET " + REPO, 200, "{\"default_branch\":\"trunk\"}");
+        on("GET " + REPO + "/compare/trunk...2.1.0", 200, "{\"total_commits\":0,\"commits\":[],\"files\":[]}");
+
+        assertEquals("trunk", service().compare(CALLER, REPOSITORY, null, "2.1.0").base());
+    }
+
+    @Test
+    void compare_atGithubsLimitOfFiles_saysThatThereMayBeMore() {
+        String files = IntStream.range(0, 300).mapToObj(index -> file("f" + index, "+a")).collect(Collectors.joining(","));
+        on("GET " + REPO + "/compare/main...x", 200, COMPARED.formatted(SHA, files));
+
+        assertTrue(service().compare(CALLER, REPOSITORY, "main", "x").truncated());
+        assertThrows(McpToolFailureException.class, () -> service().compare(CALLER, REPOSITORY, "main", "../x"));
+        assertThrows(McpToolFailureException.class, () -> service().compare(CALLER, REPOSITORY, "a..b", "x"));
     }
 
     // --- repository, branches, tags, releases --------------------------------------------------------------
