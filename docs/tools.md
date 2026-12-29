@@ -91,6 +91,7 @@ Categories
     - `github_get_pull_request` { repository, number } or { url } → title, author, state (open, closed, merged), draft, headSha, reviewStatus (changes_requested, approved, none)
     - `github_get_pull_request_files` { repository, number } → files: path, previousPath, status, additions, deletions, patch, patchOmitted. Whole diffs up to 200,000 characters in all; `patchOmitted` marks a file whose diff is past that, binary or not sent by GitHub
     - `github_list_pull_requests` { repository } → the open ones: number, title, author, created
+    - `github_list_repositories` {} → the ones the user can reach, last pushed first: repository, visibility, archived
     - `github_get_repository` { repository } → defaultBranch, latestCommit (absent when the repository is empty), openIssues (pull requests not counted)
     - `github_list_branches` { repository } · `github_list_tags` { repository } → name, sha
     - `github_list_releases` { repository } → id, tag, title, url, draft

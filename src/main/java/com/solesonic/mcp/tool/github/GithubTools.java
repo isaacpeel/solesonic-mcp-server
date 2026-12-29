@@ -8,6 +8,7 @@ import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
 import com.solesonic.model.github.GithubToolResults.PullRequestList;
 import com.solesonic.model.github.GithubToolResults.RefList;
 import com.solesonic.model.github.GithubToolResults.ReleaseList;
+import com.solesonic.model.github.GithubToolResults.RepositoryList;
 import com.solesonic.model.github.GithubToolResults.RepositoryState;
 import com.solesonic.service.github.GithubIdempotencyStore;
 import com.solesonic.service.github.GithubService;
@@ -40,6 +41,7 @@ public class GithubTools {
     public static final String GITHUB_GET_PULL_REQUEST = "github_get_pull_request";
     public static final String GITHUB_GET_PULL_REQUEST_FILES = "github_get_pull_request_files";
     public static final String GITHUB_LIST_PULL_REQUESTS = "github_list_pull_requests";
+    public static final String GITHUB_LIST_REPOSITORIES = "github_list_repositories";
     public static final String GITHUB_GET_REPOSITORY = "github_get_repository";
     public static final String GITHUB_LIST_BRANCHES = "github_list_branches";
     public static final String GITHUB_LIST_TAGS = "github_list_tags";
@@ -93,6 +95,12 @@ public class GithubTools {
     @McpTool(name = GITHUB_LIST_PULL_REQUESTS, description = "Lists a repository's open pull requests, up to 1,000.")
     public PullRequestList listPullRequests(@McpToolParam(description = REPOSITORY) String repository) {
         return githubService.openPullRequests(CallerIdentity.requireCurrent(), repository);
+    }
+
+    @PreAuthorize(SIGNED_IN)
+    @McpTool(name = GITHUB_LIST_REPOSITORIES, description = "Lists the repositories the user can reach, last pushed first, up to 1,000: owner/name, visibility and whether it is archived.")
+    public RepositoryList listRepositories() {
+        return githubService.repositories(CallerIdentity.requireCurrent());
     }
 
     @PreAuthorize(SIGNED_IN)

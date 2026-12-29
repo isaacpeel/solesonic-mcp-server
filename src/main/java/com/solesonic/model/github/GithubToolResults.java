@@ -29,6 +29,10 @@ public final class GithubToolResults {
                                   String patch, boolean patchOmitted) {
     }
 
+    /** {@code visibility} is public, private or internal. */
+    public record RepositorySummary(String repository, String visibility, boolean archived) {
+    }
+
     /** {@code latestCommit} is null for an empty repository. */
     public record RepositoryState(String repository, String defaultBranch, CommitSummary latestCommit, Long openIssues) {
     }
@@ -45,6 +49,9 @@ public final class GithubToolResults {
 
     /** {@code truncated} is true when GitHub has more items than were read. */
     public record PullRequestList(String repository, List<PullRequestSummary> pullRequests, boolean truncated) {
+    }
+
+    public record RepositoryList(List<RepositorySummary> repositories, boolean truncated) {
     }
 
     public record PullRequestFiles(String repository, Integer number, List<PullRequestFile> files, boolean truncated) {

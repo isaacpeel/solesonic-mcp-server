@@ -14,7 +14,9 @@ import com.solesonic.model.github.GithubToolResults.PullRequestFile;
 import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
 import com.solesonic.model.github.GithubToolResults.PullRequestList;
 import com.solesonic.model.github.GithubToolResults.RefSummary;
+import com.solesonic.model.github.GithubToolResults.RepositoryList;
 import com.solesonic.model.github.GithubToolResults.RepositoryState;
+import com.solesonic.model.github.GithubToolResults.RepositorySummary;
 import com.solesonic.service.github.GithubService;
 import com.solesonic.service.github.GithubTokenBrokerService;
 import org.junit.jupiter.api.BeforeEach;
@@ -209,6 +211,38 @@ class GithubServiceTest {
         PullRequestList list = service().openPullRequests(CALLER, REPOSITORY);
 
         assertEquals(1000, list.pullRequests().size());
+        assertTrue(list.truncated());
+    }
+
+    // --- the user's repositories ---------------------------------------------------------------------------
+
+    private static final String REPOSITORIES = "GET /user/repos?sort=pushed&per_page=100&page=";
+
+    private static String repositories(int count) {
+        return IntStream.range(0, count)
+                .mapToObj(index -> "{\"full_name\":\"octo/app%d\",\"visibility\":\"private\",\"default_branch\":\"main\"}".formatted(index))
+                .collect(Collectors.joining(",", "[", "]"));
+    }
+
+    @Test
+    void repositories_areTheOnesTheUserCanReach() {
+        on(REPOSITORIES + 1, 200, """
+                [{"full_name":"octo/app","visibility":"private","archived":false},
+                 {"full_name":"acme/old","visibility":"public","archived":true}]""");
+
+        assertEquals(new RepositoryList(List.of(new RepositorySummary("octo/app", "private", false),
+                new RepositorySummary("acme/old", "public", true)), false), service().repositories(CALLER));
+    }
+
+    @Test
+    void repositories_stopAtAThousand_andSaySo() {
+        for (int page = 1; page <= 10; page++) {
+            on(REPOSITORIES + page, 200, repositories(100), "Link", NEXT);
+        }
+
+        RepositoryList list = service().repositories(CALLER);
+
+        assertEquals(1000, list.repositories().size());
         assertTrue(list.truncated());
     }
 

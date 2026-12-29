@@ -32,7 +32,8 @@ public final class GithubApi {
     public record Review(User user, String state) {
     }
 
-    public record Repository(@JsonProperty("default_branch") String defaultBranch) {
+    public record Repository(@JsonProperty("full_name") String fullName, String visibility, Boolean archived,
+                             @JsonProperty("default_branch") String defaultBranch) {
     }
 
     public record CommitAuthor(String name, String date) {

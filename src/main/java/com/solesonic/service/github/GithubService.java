@@ -31,7 +31,9 @@ import com.solesonic.model.github.GithubToolResults.RefList;
 import com.solesonic.model.github.GithubToolResults.RefSummary;
 import com.solesonic.model.github.GithubToolResults.ReleaseList;
 import com.solesonic.model.github.GithubToolResults.ReleaseSummary;
+import com.solesonic.model.github.GithubToolResults.RepositoryList;
 import com.solesonic.model.github.GithubToolResults.RepositoryState;
+import com.solesonic.model.github.GithubToolResults.RepositorySummary;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -194,6 +196,17 @@ public class GithubService {
         }
 
         return files;
+    }
+
+    /** The repositories the user can reach, their own and others', last pushed first. */
+    public RepositoryList repositories(CallerIdentity caller) {
+        return read(list(caller, Repository.class, "/user/repos?sort=pushed&")
+                .map(listed -> new RepositoryList(
+                        listed.items().stream()
+                                .map(found -> new RepositorySummary(found.fullName(), found.visibility(),
+                                        Boolean.TRUE.equals(found.archived())))
+                                .toList(),
+                        listed.truncated())));
     }
 
     public RepositoryState repository(CallerIdentity caller, String repository) {
