@@ -24,6 +24,11 @@ public final class GithubApi {
                               Sha head, @JsonProperty("created_at") String createdAt) {
     }
 
+    /** GitHub leaves {@code patch} out for a binary file, and for a diff that it finds too large. */
+    public record ChangedFile(String filename, @JsonProperty("previous_filename") String previousFilename, String status,
+                              Integer additions, Integer deletions, String patch) {
+    }
+
     public record Review(User user, String state) {
     }
 

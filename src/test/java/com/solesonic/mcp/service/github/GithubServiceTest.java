@@ -10,6 +10,8 @@ import com.solesonic.mcp.security.github.GithubRequestAuthorizationFilter;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
+import com.solesonic.model.github.GithubToolResults.PullRequestFile;
+import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
 import com.solesonic.model.github.GithubToolResults.PullRequestList;
 import com.solesonic.model.github.GithubToolResults.RefSummary;
 import com.solesonic.model.github.GithubToolResults.RepositoryState;
@@ -208,6 +210,69 @@ class GithubServiceTest {
 
         assertEquals(1000, list.pullRequests().size());
         assertTrue(list.truncated());
+    }
+
+    // --- changed files -------------------------------------------------------------------------------------
+
+    private static final String FILES = "GET " + REPO + "/pulls/12/files?per_page=100&page=";
+
+    private static String file(String name, String patch) {
+        return "{\"filename\":\"%s\",\"status\":\"modified\",\"additions\":2,\"deletions\":1%s}"
+                .formatted(name, patch == null ? "" : ",\"patch\":\"" + patch + "\"");
+    }
+
+    @Test
+    void pullRequestFiles_giveEachDiff_andSayWhichIsMissing() {
+        on(FILES + 1, 200, "[" + file("a.py", "@@ -1 +1 @@") + "," + file("logo.png", null) + """
+                ,{"filename":"new.py","previous_filename":"old.py","status":"renamed","additions":0,"deletions":0}]""");
+
+        PullRequestFiles files = service().pullRequestFiles(CALLER, REPOSITORY, 12);
+
+        assertEquals(List.of(
+                new PullRequestFile("a.py", null, "modified", 2, 1, "@@ -1 +1 @@", false),
+                new PullRequestFile("logo.png", null, "modified", 2, 1, null, true),
+                new PullRequestFile("new.py", "old.py", "renamed", 0, 0, null, true)), files.files());
+        assertEquals(REPOSITORY, files.repository());
+        assertEquals(12, files.number());
+        assertFalse(files.truncated());
+    }
+
+    /** A diff is never cut in the middle, and none is read after the first that doesn't fit. */
+    @Test
+    void pullRequestFiles_stopAtTheSizeLimit() {
+        on(FILES + 1, 200, "[" + file("full.py", "x".repeat(199_990)) + "," + file("fits.py", "y".repeat(10)) + ","
+                + file("over.py", "z") + "," + file("later.py", "") + "]");
+
+        List<PullRequestFile> files = service().pullRequestFiles(CALLER, REPOSITORY, 12).files();
+
+        assertEquals(List.of(false, false, true, true), files.stream().map(PullRequestFile::patchOmitted).toList());
+        assertEquals(200_000, files.stream().filter(found -> found.patch() != null).mapToInt(found -> found.patch().length()).sum());
+    }
+
+    @Test
+    void pullRequestFiles_stopAtAThousand_andSaySo() {
+        String page = IntStream.range(0, 100).mapToObj(index -> file("f" + index, "+x")).collect(Collectors.joining(",", "[", "]"));
+        for (int number = 1; number <= 10; number++) {
+            on(FILES + number, 200, page, "Link", NEXT);
+        }
+
+        PullRequestFiles files = service().pullRequestFiles(CALLER, REPOSITORY, 12);
+
+        assertEquals(1000, files.files().size());
+        assertTrue(files.truncated());
+    }
+
+    @Test
+    void pullRequestFiles_deniedOrTooSlow() {
+        on(FILES + 1, 404, "{\"message\":\"Not Found\"}");
+        assertTrue(failure(() -> service().pullRequestFiles(CALLER, REPOSITORY, 12)).getMessage()
+                .startsWith("Permission denied or not found:"));
+
+        routes.put(FILES + 1, Mono::never);
+        assertEquals("The request to GitHub timed out. Try again.",
+                failure(() -> service(SHORT).pullRequestFiles(CALLER, REPOSITORY, 12)).getMessage());
+
+        assertThrows(McpToolFailureException.class, () -> service().pullRequestFiles(CALLER, REPOSITORY, 0));
     }
 
     // --- repository, branches, tags, releases --------------------------------------------------------------

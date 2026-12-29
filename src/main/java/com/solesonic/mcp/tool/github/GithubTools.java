@@ -4,6 +4,7 @@ import com.solesonic.mcp.exception.github.GithubFailureException;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
+import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
 import com.solesonic.model.github.GithubToolResults.PullRequestList;
 import com.solesonic.model.github.GithubToolResults.RefList;
 import com.solesonic.model.github.GithubToolResults.ReleaseList;
@@ -37,6 +38,7 @@ public class GithubTools {
     private static final int MAX_AUDIT_VALUE = 300;
 
     public static final String GITHUB_GET_PULL_REQUEST = "github_get_pull_request";
+    public static final String GITHUB_GET_PULL_REQUEST_FILES = "github_get_pull_request_files";
     public static final String GITHUB_LIST_PULL_REQUESTS = "github_list_pull_requests";
     public static final String GITHUB_GET_REPOSITORY = "github_get_repository";
     public static final String GITHUB_LIST_BRANCHES = "github_list_branches";
@@ -77,6 +79,14 @@ public class GithubTools {
             @McpToolParam(required = false, description = NUMBER) Integer number,
             @McpToolParam(required = false, description = "The pull request's address, like https://github.com/owner/name/pull/12, in place of repository and number.") String url) {
         return githubService.pullRequest(CallerIdentity.requireCurrent(), repository, number, url);
+    }
+
+    @PreAuthorize(SIGNED_IN)
+    @McpTool(name = GITHUB_GET_PULL_REQUEST_FILES, description = "Gets the files a pull request changes, up to 1,000, with their diffs, up to 200,000 characters in all. patchOmitted marks a file whose diff is left out.")
+    public PullRequestFiles getPullRequestFiles(
+            @McpToolParam(description = REPOSITORY) String repository,
+            @McpToolParam(description = NUMBER) Integer number) {
+        return githubService.pullRequestFiles(CallerIdentity.requireCurrent(), repository, number);
     }
 
     @PreAuthorize(SIGNED_IN)

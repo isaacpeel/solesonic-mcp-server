@@ -21,6 +21,14 @@ public final class GithubToolResults {
     public record PullRequestSummary(Integer number, String title, String author, String created) {
     }
 
+    /**
+     * {@code patch} is the file's whole diff or null, and {@code patchOmitted} says that it isn't here: GitHub sent none,
+     * or the diffs before it reached the size limit. {@code previousPath} is null unless the file was renamed or copied.
+     */
+    public record PullRequestFile(String path, String previousPath, String status, Integer additions, Integer deletions,
+                                  String patch, boolean patchOmitted) {
+    }
+
     /** {@code latestCommit} is null for an empty repository. */
     public record RepositoryState(String repository, String defaultBranch, CommitSummary latestCommit, Long openIssues) {
     }
@@ -37,6 +45,9 @@ public final class GithubToolResults {
 
     /** {@code truncated} is true when GitHub has more items than were read. */
     public record PullRequestList(String repository, List<PullRequestSummary> pullRequests, boolean truncated) {
+    }
+
+    public record PullRequestFiles(String repository, Integer number, List<PullRequestFile> files, boolean truncated) {
     }
 
     public record RefList(String repository, List<RefSummary> refs, boolean truncated) {

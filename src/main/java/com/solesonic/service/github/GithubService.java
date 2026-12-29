@@ -4,6 +4,7 @@ import com.solesonic.mcp.exception.McpToolFailureException;
 import com.solesonic.mcp.exception.github.GithubFailureException;
 import com.solesonic.mcp.security.github.GithubWriteAttempt;
 import com.solesonic.mcp.security.identity.CallerIdentity;
+import com.solesonic.model.github.GithubApi.ChangedFile;
 import com.solesonic.model.github.GithubApi.Commit;
 import com.solesonic.model.github.GithubApi.CreatedReview;
 import com.solesonic.model.github.GithubApi.GitRef;
@@ -22,6 +23,8 @@ import com.solesonic.model.github.GithubApi.User;
 import com.solesonic.model.github.GithubToolResults.CommitSummary;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
+import com.solesonic.model.github.GithubToolResults.PullRequestFile;
+import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
 import com.solesonic.model.github.GithubToolResults.PullRequestList;
 import com.solesonic.model.github.GithubToolResults.PullRequestSummary;
 import com.solesonic.model.github.GithubToolResults.RefList;
@@ -72,6 +75,8 @@ public class GithubService {
 
     private static final int PAGE_SIZE = 100;
     private static final int MAX_PAGES = 10;
+    /** Of all diffs in one answer, so that a language model can read them together. */
+    private static final int MAX_PATCH_CHARACTERS = 200_000;
 
     private static final String OWNER = "[A-Za-z0-9][A-Za-z0-9_-]{0,99}";
     private static final String NAME = "(?!\\.{1,2}(?:/|$))[A-Za-z0-9._-]{1,100}";
@@ -161,6 +166,34 @@ public class GithubService {
                                         login(found.user()), found.createdAt()))
                                 .toList(),
                         listed.truncated())));
+    }
+
+    public PullRequestFiles pullRequestFiles(CallerIdentity caller, String repository, Integer number) {
+        RepositoryName name = repositoryName(repository);
+        requirePositive(number, "number");
+
+        return read(list(caller, ChangedFile.class, REPO + "/pulls/{number}/files?", name.owner(), name.name(), number)
+                .map(listed -> new PullRequestFiles(name.toString(), number, withinTheSizeLimit(listed.items()),
+                        listed.truncated())));
+    }
+
+    /** Whole diffs in GitHub's order, up to the first that would pass the limit. */
+    private static List<PullRequestFile> withinTheSizeLimit(List<ChangedFile> changed) {
+        List<PullRequestFile> files = new ArrayList<>();
+        int characters = 0;
+        boolean full = false;
+
+        for (ChangedFile file : changed) {
+            int length = StringUtils.length(file.patch());
+            full = full || characters + length > MAX_PATCH_CHARACTERS;
+            boolean omitted = full || file.patch() == null;
+            characters += omitted ? 0 : length;
+
+            files.add(new PullRequestFile(file.filename(), file.previousFilename(), file.status(), file.additions(),
+                    file.deletions(), omitted ? null : file.patch(), omitted));
+        }
+
+        return files;
     }
 
     public RepositoryState repository(CallerIdentity caller, String repository) {

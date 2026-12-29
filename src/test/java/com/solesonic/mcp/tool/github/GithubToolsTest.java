@@ -7,6 +7,7 @@ import com.solesonic.mcp.exception.McpToolFailureException;
 import com.solesonic.mcp.exception.github.GithubFailureException;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
+import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
 import com.solesonic.model.github.GithubToolResults.RefList;
 import com.solesonic.service.github.GithubIdempotencyStore;
 import com.solesonic.service.github.GithubService;
@@ -76,7 +77,7 @@ class GithubToolsTest {
                 .filter(method -> method.isAnnotationPresent(McpTool.class))
                 .toList();
 
-        assertEquals(15, methods.size());
+        assertEquals(16, methods.size());
         for (Method method : methods) {
             assertTrue(method.getAnnotation(McpTool.class).name().startsWith("github_"), method.getName());
             assertEquals("isAuthenticated()", method.getAnnotation(PreAuthorize.class).value(), method.getName());
@@ -88,7 +89,11 @@ class GithubToolsTest {
         RefList branches = new RefList("octo/app", List.of(), false);
         when(service.branches(CALLER, "octo/app")).thenReturn(branches);
 
+        PullRequestFiles files = new PullRequestFiles("octo/app", 12, List.of(), false);
+        when(service.pullRequestFiles(CALLER, "octo/app", 12)).thenReturn(files);
+
         assertSame(branches, tools.listBranches("octo/app"));
+        assertSame(files, tools.getPullRequestFiles("octo/app", 12));
         assertTrue(audit.list.isEmpty());
     }
 
