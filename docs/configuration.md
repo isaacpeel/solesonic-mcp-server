@@ -52,6 +52,14 @@ Key properties (environment variables in parentheses)
   - solesonic.identity.agent-client-prefix=agent- and solesonic.identity.agent-audience=solesonic-mcp — a token whose `azp` starts with the prefix must carry the audience.
 - Gmail
   - google.api.uri=https://gmail.googleapis.com
+- GitHub
+  - github.api.uri=https://api.github.com
+
+- Woodpecker (deploy tools)
+  - woodpecker.api.uri=(${WOODPECKER_URL:https://ci.izzy-bot.com})
+  - woodpecker.api.token=(${WOODPECKER_API_TOKEN}) — required. A personal token of a Woodpecker user, with all of that user's rights. Resetting it in Woodpecker revokes every token of that user.
+  - woodpecker.owner, woodpecker.agents-repository — the GitHub owner, and the repository that deploys a selection of agents
+  - woodpecker.repositories — `name:live-branch`, separated by commas. Chat deploys that branch, so change it here when a live branch changes in `solesonic-woodpecker/apps/*.env`.
 
 - Redis
   - Chat memory and the Jira idempotency keys use the server set by `REDIS_HOST`/`REDIS_PORT`. Inside the Docker network that is `solesonic-mcp-redis:6379`.
@@ -61,6 +69,9 @@ Key properties (environment variables in parentheses)
   - A Redisson client on the same server as `spring.data.redis.*`, created lazily on the first Jira write.
   - Keys `mcp:jira:idem:<user>:<idempotencyKey>`: `PENDING` for at most 10 minutes while a write runs, then the write's result for 7 days. See ./tools.md.
 
+- GitHub idempotency keys (Redis)
+  - The same Redisson client. Keys `mcp:github:idem:<user>:<idempotencyKey>`: `PENDING` for at most 10 minutes while a write runs or its outcome is unknown, then the write's result for 7 days. See ./tools.md.
+
 - Jira attachments
   - solesonic.chat.attachment.uri=(${CHAT_ATTACHMENT_URL}) — required. llm-api's `/broker/attachments` endpoint, the full path up to the id, e.g. https://api.example.com/<base-uri>/broker/attachments
   - Called only with the user's delegated token, so attaching files needs `solesonic.identity.broker` set to `observe` or `enforce` (below).
@@ -69,6 +80,11 @@ Key properties (environment variables in parentheses)
 - Google Token Broker (external service)
   - google.token.broker.uri=(${GOOGLE_TOKEN_BROKER_URL}) — the full endpoint path, e.g. https://api.example.com/broker/google/token
   - Reuses the atlassian-token-broker client credentials registration below; there are no separate Google client-id/secret properties. The service account behind that client needs the `token-mint-gmail` role.
+
+- GitHub Token Broker (external service)
+  - github.token.broker.uri=(${GITHUB_TOKEN_BROKER_URL}) — required. The full endpoint path, e.g. https://api.example.com/broker/github/token
+  - Reuses the atlassian-token-broker client credentials registration below. Called with the user's delegated token when `solesonic.identity.broker` is `enforce`.
+  - Tokens aren't cached: every GitHub request asks the broker.
 
 - Atlassian Token Broker (external service)
   - atlassian.token.broker.uri=(${ATLASSIAN_TOKEN_BROKER_URL})
