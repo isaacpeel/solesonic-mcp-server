@@ -66,6 +66,12 @@ public final class GithubApi {
     public record CreatedReview(@JsonProperty("html_url") String htmlUrl) {
     }
 
+    public record NewPullRequest(String title, String head, String base, String body) {
+    }
+
+    public record CreatedPullRequest(Integer number, @JsonProperty("html_url") String htmlUrl) {
+    }
+
     public record NewReview(@JsonProperty("commit_id") String commitId, String event, String body) {
     }
 

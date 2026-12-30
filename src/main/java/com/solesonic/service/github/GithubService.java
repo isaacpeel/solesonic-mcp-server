@@ -7,10 +7,12 @@ import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubApi.ChangedFile;
 import com.solesonic.model.github.GithubApi.Commit;
 import com.solesonic.model.github.GithubApi.Compared;
+import com.solesonic.model.github.GithubApi.CreatedPullRequest;
 import com.solesonic.model.github.GithubApi.CreatedReview;
 import com.solesonic.model.github.GithubApi.GitRef;
 import com.solesonic.model.github.GithubApi.Merge;
 import com.solesonic.model.github.GithubApi.NamedRef;
+import com.solesonic.model.github.GithubApi.NewPullRequest;
 import com.solesonic.model.github.GithubApi.NewRef;
 import com.solesonic.model.github.GithubApi.NewRelease;
 import com.solesonic.model.github.GithubApi.NewReview;
@@ -284,6 +286,21 @@ public class GithubService {
     }
 
     // --- writes --------------------------------------------------------------------------------------------
+
+    public GithubWriteResult createPullRequest(CallerIdentity caller, String repository, String head, String base,
+                                               String title, String description) {
+        RepositoryName name = repositoryName(repository);
+        requireRef(head, "head");
+        requireRef(base, "base");
+        requireText(title, "title");
+        requireText(description, "description");
+
+        return write(attempt -> send(caller, attempt, HttpMethod.POST, new NewPullRequest(title, head, base, description),
+                CreatedPullRequest.class, REPO + "/pulls", name.owner(), name.name())
+                .map(created -> new GithubWriteResult("github_create_pull_request", name.toString(),
+                        "Created pull request #" + created.number() + " from " + head + " into " + base,
+                        null, created.htmlUrl(), null, false)));
+    }
 
     public GithubWriteResult approve(CallerIdentity caller, String repository, Integer number, String expectedHeadSha,
                                      String body) {

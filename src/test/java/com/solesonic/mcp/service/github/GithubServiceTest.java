@@ -397,6 +397,31 @@ class GithubServiceTest {
     private static final String REFS = "POST " + REPO + "/git/refs";
 
     @Test
+    void createPullRequest_sendsBothBranchesAndTheText() {
+        String pulls = "POST " + REPO + "/pulls";
+        on(pulls, 201, "{\"number\":13,\"html_url\":\"https://github.com/octo/app/pull/13\"}");
+
+        GithubWriteResult result = service().createPullRequest(CALLER, REPOSITORY, "feature/x", "main", "Add x", "Notes");
+
+        assertEquals("{\"title\":\"Add x\",\"head\":\"feature/x\",\"base\":\"main\",\"body\":\"Notes\"}", bodies.get(pulls));
+        assertEquals("Created pull request #13 from feature/x into main", result.message());
+        assertEquals("https://github.com/octo/app/pull/13", result.url());
+    }
+
+    @Test
+    void createPullRequest_thatExistsAlready_saysSo() {
+        on("POST " + REPO + "/pulls", 422, """
+                {"message":"Validation Failed","errors":[{"resource":"PullRequest","code":"custom",
+                 "message":"A pull request already exists for octo:x."}]}""");
+
+        GithubFailureException refused = failure(
+                () -> service().createPullRequest(CALLER, REPOSITORY, "x", "main", "Add x", "Notes"));
+
+        assertTrue(refused.getMessage().contains("A pull request already exists for octo:x."));
+        assertEquals(Outcome.FAILED, refused.outcome());
+    }
+
+    @Test
     void approve_isTiedToTheCommit() {
         on(REVIEWS, 200, "{\"html_url\":\"https://github.com/review\"}");
 

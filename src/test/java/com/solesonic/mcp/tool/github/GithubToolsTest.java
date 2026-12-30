@@ -78,7 +78,7 @@ class GithubToolsTest {
                 .filter(method -> method.isAnnotationPresent(McpTool.class))
                 .toList();
 
-        assertEquals(18, methods.size());
+        assertEquals(19, methods.size());
         for (Method method : methods) {
             assertTrue(method.getAnnotation(McpTool.class).name().startsWith("github_"), method.getName());
             assertEquals("isAuthenticated()", method.getAnnotation(PreAuthorize.class).value(), method.getName());

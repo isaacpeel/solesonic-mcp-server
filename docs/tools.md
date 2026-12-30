@@ -98,6 +98,7 @@ Categories
     - `github_list_releases` { repository } → id, tag, title, url, draft
   - Writes and deletes. They answer or fail within 10 seconds. Each takes a required `idempotencyKey` (8 to 128 of
     `A-Za-z0-9_.:-`) and returns a `GithubWriteResult` { action, repository, message, sha, url, releaseId, replayed }:
+    - `github_create_pull_request` { repository, head, base, title, description }: `head` and `base` are branches of the repository
     - `github_approve_pull_request` { repository, number, expectedHeadSha, body? }
     - `github_comment_pull_request` { repository, number, body }
     - `github_merge_pull_request` { repository, number, method (merge, squash or rebase; no default), expectedHeadSha }

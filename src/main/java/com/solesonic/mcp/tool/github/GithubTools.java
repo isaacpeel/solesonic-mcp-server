@@ -48,6 +48,7 @@ public class GithubTools {
     public static final String GITHUB_LIST_BRANCHES = "github_list_branches";
     public static final String GITHUB_LIST_TAGS = "github_list_tags";
     public static final String GITHUB_LIST_RELEASES = "github_list_releases";
+    public static final String GITHUB_CREATE_PULL_REQUEST = "github_create_pull_request";
     public static final String GITHUB_APPROVE_PULL_REQUEST = "github_approve_pull_request";
     public static final String GITHUB_COMMENT_PULL_REQUEST = "github_comment_pull_request";
     public static final String GITHUB_MERGE_PULL_REQUEST = "github_merge_pull_request";
@@ -139,6 +140,19 @@ public class GithubTools {
     }
 
     // --- writes --------------------------------------------------------------------------------------------
+
+    @PreAuthorize(SIGNED_IN)
+    @McpTool(name = GITHUB_CREATE_PULL_REQUEST, description = "Opens a pull request to merge one branch into another.")
+    public GithubWriteResult createPullRequest(
+            @McpToolParam(description = IDEMPOTENCY_KEY) String idempotencyKey,
+            @McpToolParam(description = REPOSITORY) String repository,
+            @McpToolParam(description = "The branch with the changes.") String head,
+            @McpToolParam(description = "The branch to merge it into.") String base,
+            @McpToolParam(description = "The pull request's title.") String title,
+            @McpToolParam(description = "The pull request's description, as Markdown.") String description) {
+        return write(GITHUB_CREATE_PULL_REQUEST, repository, head + " into " + base, idempotencyKey,
+                caller -> githubService.createPullRequest(caller, repository, head, base, title, description));
+    }
 
     @PreAuthorize(SIGNED_IN)
     @McpTool(name = GITHUB_APPROVE_PULL_REQUEST, description = "Approves a pull request at the given commit.")
