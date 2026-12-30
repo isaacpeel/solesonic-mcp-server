@@ -10,6 +10,8 @@ import com.solesonic.mcp.security.github.GithubRequestAuthorizationFilter;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubToolResults.CommitSummary;
 import com.solesonic.model.github.GithubToolResults.Comparison;
+import com.solesonic.model.github.GithubToolResults.FileList;
+import com.solesonic.model.github.GithubToolResults.FileText;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
 import com.solesonic.model.github.GithubToolResults.PullRequestFile;
@@ -42,6 +44,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -214,6 +217,57 @@ class GithubServiceTest {
 
         assertEquals(1000, list.pullRequests().size());
         assertTrue(list.truncated());
+    }
+
+    // --- files ---------------------------------------------------------------------------------------------
+
+    private static String contents(byte[] bytes) {
+        return "{\"type\":\"file\",\"encoding\":\"base64\",\"content\":\"%s\"}".formatted(
+                Base64.getMimeEncoder(60, new byte[]{'\n'}).encodeToString(bytes).replace("\n", "\\n"));
+    }
+
+    @Test
+    void files_areTheFilesOfTheDefaultBranchOrOfTheRef() {
+        String tree = """
+                {"truncated":false,"tree":[{"path":"docs","type":"tree"},{"path":"docs/a b.md","type":"blob"},
+                 {"path":"lib","type":"commit"},{"path":"README.md","type":"blob"}]}""";
+        on("GET " + REPO + "/git/trees/HEAD?recursive=1", 200, tree);
+        on("GET " + REPO + "/git/trees/feature/x?recursive=1", 200, tree);
+
+        List<String> paths = List.of("docs/a b.md", "README.md");
+        assertEquals(new FileList(REPOSITORY, null, paths, false), service().files(CALLER, REPOSITORY, null));
+        assertEquals(new FileList(REPOSITORY, "feature/x", paths, false), service().files(CALLER, REPOSITORY, "feature/x"));
+    }
+
+    @Test
+    void file_isItsText_cutAtTheLimit() {
+        on("GET " + REPO + "/contents/docs/a%20b.md", 200, contents("Grüße, how it works and what it needs to run on a host".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        on("GET " + REPO + "/contents/big.txt?ref=2.1.0", 200, contents("x".repeat(100_001).getBytes()));
+
+        assertEquals(new FileText(REPOSITORY, null, "docs/a b.md", "Grüße, how it works and what it needs to run on a host", false),
+                service().file(CALLER, REPOSITORY, "docs/a b.md", null));
+
+        FileText big = service().file(CALLER, REPOSITORY, "big.txt", "2.1.0");
+        assertEquals(100_000, big.text().length());
+        assertTrue(big.truncated());
+    }
+
+    @Test
+    void file_saysWhyItCannotBeRead() {
+        on("GET " + REPO + "/contents/docs", 200, "[{\"type\":\"file\"}]");
+        on("GET " + REPO + "/contents/huge", 200, "{\"type\":\"file\",\"encoding\":\"none\",\"content\":\"\"}");
+        on("GET " + REPO + "/contents/logo.png", 200, contents(new byte[]{1, 0, 2}));
+
+        assertTrue(failure(() -> service().file(CALLER, REPOSITORY, "docs", null)).getMessage().contains("isn't a file"));
+        assertTrue(failure(() -> service().file(CALLER, REPOSITORY, "huge", null)).getMessage().contains("too large"));
+        assertTrue(failure(() -> service().file(CALLER, REPOSITORY, "logo.png", null)).getMessage().contains("isn't text"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/etc", "docs/", "a//b", "..", "../x", "docs/../../x", "./a", "a\nb"})
+    void file_refusesAPathThatLeavesTheRepository(String path) {
+        assertThrows(McpToolFailureException.class, () -> service().file(CALLER, REPOSITORY, path, null));
+        assertTrue(requests.isEmpty());
     }
 
     // --- the user's repositories ---------------------------------------------------------------------------

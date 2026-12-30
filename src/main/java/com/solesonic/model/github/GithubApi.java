@@ -59,6 +59,17 @@ public final class GithubApi {
     public record GitRef(Sha object) {
     }
 
+    /** {@code type} is file, symlink or submodule. A file over 1 MB comes without its content. */
+    public record Contents(String type, String encoding, String content) {
+    }
+
+    /** {@code type} is blob for a file, tree for a directory or commit for a submodule. */
+    public record TreeEntry(String path, String type) {
+    }
+
+    public record Tree(List<TreeEntry> tree, Boolean truncated) {
+    }
+
     public record Release(Long id, @JsonProperty("tag_name") String tagName, String name,
                           @JsonProperty("html_url") String htmlUrl, Boolean draft) {
     }

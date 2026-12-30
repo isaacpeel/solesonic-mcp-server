@@ -7,6 +7,7 @@ import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubApi.ChangedFile;
 import com.solesonic.model.github.GithubApi.Commit;
 import com.solesonic.model.github.GithubApi.Compared;
+import com.solesonic.model.github.GithubApi.Contents;
 import com.solesonic.model.github.GithubApi.CreatedPullRequest;
 import com.solesonic.model.github.GithubApi.CreatedReview;
 import com.solesonic.model.github.GithubApi.GitRef;
@@ -22,9 +23,13 @@ import com.solesonic.model.github.GithubApi.Repository;
 import com.solesonic.model.github.GithubApi.Review;
 import com.solesonic.model.github.GithubApi.SearchCount;
 import com.solesonic.model.github.GithubApi.Sha;
+import com.solesonic.model.github.GithubApi.Tree;
+import com.solesonic.model.github.GithubApi.TreeEntry;
 import com.solesonic.model.github.GithubApi.User;
 import com.solesonic.model.github.GithubToolResults.CommitSummary;
 import com.solesonic.model.github.GithubToolResults.Comparison;
+import com.solesonic.model.github.GithubToolResults.FileList;
+import com.solesonic.model.github.GithubToolResults.FileText;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
 import com.solesonic.model.github.GithubToolResults.PullRequestFile;
@@ -43,6 +48,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.codec.DecodingException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Service;
@@ -51,9 +57,11 @@ import reactor.core.publisher.Mono;
 
 import java.net.ConnectException;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -85,6 +93,8 @@ public class GithubService {
     private static final int MAX_COMPARED_FILES = 300;
     /** Of all diffs in one answer, so that a language model can read them together. */
     private static final int MAX_PATCH_CHARACTERS = 200_000;
+    private static final int MAX_LISTED_FILES = 5_000;
+    private static final int MAX_FILE_CHARACTERS = 100_000;
 
     private static final String OWNER = "[A-Za-z0-9][A-Za-z0-9_-]{0,99}";
     private static final String NAME = "(?!\\.{1,2}(?:/|$))[A-Za-z0-9._-]{1,100}";
@@ -97,6 +107,9 @@ public class GithubService {
             "(?!.*(?:\\.\\.|@\\{|//|/\\.))(?![./-])[^\\s\\p{Cntrl}~^:?*\\[\\\\]{1,250}(?<![./])",
             //Without DOTALL a line separator would hide what follows it from the first check.
             Pattern.DOTALL);
+    /** No part may be empty, "." or "..", which would change the URL's path. */
+    private static final Pattern PATH = Pattern.compile(
+            "(?!.{1001})(?!\\.{1,2}(?:/|$))[^/\\p{Cntrl}]+(?:/(?!\\.{1,2}(?:/|$))[^/\\p{Cntrl}]+)*");
     private static final Set<String> MERGE_METHODS = Set.of("merge", "squash", "rebase");
 
     private static final String REPO = "/repos/{owner}/{name}";
@@ -285,6 +298,79 @@ public class GithubService {
                         listed.truncated())));
     }
 
+    /** The paths of a repository's files. Without a ref, those of its default branch. */
+    public FileList files(CallerIdentity caller, String repository, String ref) {
+        RepositoryName name = repositoryName(repository);
+        String named = StringUtils.trimToNull(ref);
+        if (named != null) {
+            requireRef(named, "ref");
+        }
+
+        String from = StringUtils.defaultString(named, "HEAD");
+
+        return read(get(caller, Tree.class, REPO + "/git/trees" + pathTemplate(from) + "?recursive=1",
+                pathVariables(name, from))
+                .map(tree -> {
+                    List<String> paths = tree.tree().stream()
+                            .filter(entry -> "blob".equals(entry.type()))
+                            .map(TreeEntry::path)
+                            .toList();
+
+                    return new FileList(name.toString(), named, paths.stream().limit(MAX_LISTED_FILES).toList(),
+                            Boolean.TRUE.equals(tree.truncated()) || paths.size() > MAX_LISTED_FILES);
+                }));
+    }
+
+    /** One text file. Without a ref, as it is on the default branch. */
+    public FileText file(CallerIdentity caller, String repository, String path, String ref) {
+        RepositoryName name = repositoryName(repository);
+        if (path == null || !PATH.matcher(path).matches()) {
+            throw new McpToolFailureException("path must be a file's path in the repository, like docs/setup.md");
+        }
+
+        String named = StringUtils.trimToNull(ref);
+        if (named != null) {
+            requireRef(named, "ref");
+        }
+
+        List<Object> variables = new ArrayList<>(Arrays.asList(pathVariables(name, path)));
+        if (named != null) {
+            variables.add(named);
+        }
+
+        return read(get(caller, Contents.class,
+                REPO + "/contents" + pathTemplate(path) + (named == null ? "" : "?ref={ref}"), variables.toArray())
+                //A directory is answered with a list.
+                .onErrorMap(DecodingException.class, _ -> notAFile())
+                .map(contents -> {
+                    String text = text(contents);
+
+                    return new FileText(name.toString(), named, path, StringUtils.left(text, MAX_FILE_CHARACTERS),
+                            text.length() > MAX_FILE_CHARACTERS);
+                }));
+    }
+
+    private static String text(Contents contents) {
+        if (!"file".equals(contents.type())) {
+            throw notAFile();
+        }
+
+        if (!"base64".equals(contents.encoding())) {
+            throw GithubFailureException.rejected(422, "This file is too large to read.");
+        }
+
+        String text = new String(Base64.getMimeDecoder().decode(contents.content()), StandardCharsets.UTF_8);
+        if (text.indexOf('\0') >= 0) {
+            throw GithubFailureException.rejected(422, "This file isn't text.");
+        }
+
+        return text;
+    }
+
+    private static GithubFailureException notAFile() {
+        return GithubFailureException.rejected(422, "This path isn't a file.");
+    }
+
     // --- writes --------------------------------------------------------------------------------------------
 
     public GithubWriteResult createPullRequest(CallerIdentity caller, String repository, String head, String base,
@@ -403,8 +489,8 @@ public class GithubService {
         RepositoryName name = repositoryName(repository);
         requireRef(ref, label);
 
-        return write(attempt -> delete(caller, attempt, REPO + "/git/refs/" + kind + refTemplate(ref),
-                refVariables(name, ref))
+        return write(attempt -> delete(caller, attempt, REPO + "/git/refs/" + kind + pathTemplate(ref),
+                pathVariables(name, ref))
                 .thenReturn(new GithubWriteResult(action, name.toString(), "Deleted " + label + " " + ref,
                         null, null, null, false)));
     }
@@ -533,18 +619,18 @@ public class GithubService {
     }
 
     private Mono<String> ref(CallerIdentity caller, RepositoryName name, String kind, String ref) {
-        return get(caller, GitRef.class, REPO + "/git/ref/" + kind + refTemplate(ref), refVariables(name, ref))
+        return get(caller, GitRef.class, REPO + "/git/ref/" + kind + pathTemplate(ref), pathVariables(name, ref))
                 .map(found -> found.object().sha());
     }
 
     /** One path segment per part of the name, so that {@code feature/x} keeps its slash. */
-    private static String refTemplate(String ref) {
+    private static String pathTemplate(String ref) {
         return IntStream.range(0, ref.split("/").length)
                 .mapToObj(part -> "/{part" + part + "}")
                 .collect(Collectors.joining());
     }
 
-    private static Object[] refVariables(RepositoryName name, String ref) {
+    private static Object[] pathVariables(RepositoryName name, String ref) {
         List<Object> variables = new ArrayList<>(List.of(name.owner(), name.name()));
         variables.addAll(Arrays.asList(ref.split("/")));
         return variables.toArray();

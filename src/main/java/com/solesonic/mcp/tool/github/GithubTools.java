@@ -3,6 +3,8 @@ package com.solesonic.mcp.tool.github;
 import com.solesonic.mcp.exception.github.GithubFailureException;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.model.github.GithubToolResults.Comparison;
+import com.solesonic.model.github.GithubToolResults.FileList;
+import com.solesonic.model.github.GithubToolResults.FileText;
 import com.solesonic.model.github.GithubToolResults.GithubWriteResult;
 import com.solesonic.model.github.GithubToolResults.PullRequestDetails;
 import com.solesonic.model.github.GithubToolResults.PullRequestFiles;
@@ -48,6 +50,8 @@ public class GithubTools {
     public static final String GITHUB_LIST_BRANCHES = "github_list_branches";
     public static final String GITHUB_LIST_TAGS = "github_list_tags";
     public static final String GITHUB_LIST_RELEASES = "github_list_releases";
+    public static final String GITHUB_LIST_FILES = "github_list_files";
+    public static final String GITHUB_GET_FILE = "github_get_file";
     public static final String GITHUB_CREATE_PULL_REQUEST = "github_create_pull_request";
     public static final String GITHUB_APPROVE_PULL_REQUEST = "github_approve_pull_request";
     public static final String GITHUB_COMMENT_PULL_REQUEST = "github_comment_pull_request";
@@ -62,6 +66,7 @@ public class GithubTools {
     private static final String SIGNED_IN = "isAuthenticated()";
 
     private static final String REPOSITORY = "The repository as owner/name.";
+    private static final String FILE_REF = "A branch, tag or full commit SHA. The repository's default branch when left out.";
     private static final String NUMBER = "The pull request number.";
     private static final String HEAD_SHA = "The full SHA of the pull request's head commit, as last seen by the user.";
     private static final String IDEMPOTENCY_KEY = "A unique key for this one write. "
@@ -137,6 +142,23 @@ public class GithubTools {
     @McpTool(name = GITHUB_LIST_RELEASES, description = "Lists a repository's releases: id, tag, title, URL and whether it is a draft, up to 1,000.")
     public ReleaseList listReleases(@McpToolParam(description = REPOSITORY) String repository) {
         return githubService.releases(CallerIdentity.requireCurrent(), repository);
+    }
+
+    @PreAuthorize(SIGNED_IN)
+    @McpTool(name = GITHUB_LIST_FILES, description = "Lists the paths of the files in a repository, up to 5,000.")
+    public FileList listFiles(
+            @McpToolParam(description = REPOSITORY) String repository,
+            @McpToolParam(required = false, description = FILE_REF) String ref) {
+        return githubService.files(CallerIdentity.requireCurrent(), repository, ref);
+    }
+
+    @PreAuthorize(SIGNED_IN)
+    @McpTool(name = GITHUB_GET_FILE, description = "Gets one text file of a repository, up to its first 100,000 characters.")
+    public FileText getFile(
+            @McpToolParam(description = REPOSITORY) String repository,
+            @McpToolParam(description = "The file's path in the repository, like docs/setup.md.") String path,
+            @McpToolParam(required = false, description = FILE_REF) String ref) {
+        return githubService.file(CallerIdentity.requireCurrent(), repository, path, ref);
     }
 
     // --- writes --------------------------------------------------------------------------------------------

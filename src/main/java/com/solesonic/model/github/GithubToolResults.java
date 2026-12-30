@@ -65,6 +65,14 @@ public final class GithubToolResults {
                              List<CommitSummary> commits, List<PullRequestFile> files, boolean truncated) {
     }
 
+    /** {@code ref} is null for the default branch. */
+    public record FileList(String repository, String ref, List<String> paths, boolean truncated) {
+    }
+
+    /** {@code truncated} is true when the file is longer than {@code text}. */
+    public record FileText(String repository, String ref, String path, String text, boolean truncated) {
+    }
+
     public record RefList(String repository, List<RefSummary> refs, boolean truncated) {
     }
 

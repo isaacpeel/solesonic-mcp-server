@@ -96,6 +96,8 @@ Categories
     - `github_get_repository` { repository } → defaultBranch, latestCommit (absent when the repository is empty), openIssues (pull requests not counted)
     - `github_list_branches` { repository } · `github_list_tags` { repository } → name, sha
     - `github_list_releases` { repository } → id, tag, title, url, draft
+    - `github_list_files` { repository, ref? (the default branch) } → paths (up to 5,000), truncated
+    - `github_get_file` { repository, path, ref? (the default branch) } → text (up to 100,000 characters), truncated. Text files up to 1 MB only
   - Writes and deletes. They answer or fail within 10 seconds. Each takes a required `idempotencyKey` (8 to 128 of
     `A-Za-z0-9_.:-`) and returns a `GithubWriteResult` { action, repository, message, sha, url, releaseId, replayed }:
     - `github_create_pull_request` { repository, head, base, title, description }: `head` and `base` are branches of the repository
