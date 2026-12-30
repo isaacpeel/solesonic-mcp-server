@@ -13,7 +13,7 @@ public final class WoodpeckerApi {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Repository(long id, String name) {
+    public record Repository(long id, String name, @JsonProperty("default_branch") String defaultBranch) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

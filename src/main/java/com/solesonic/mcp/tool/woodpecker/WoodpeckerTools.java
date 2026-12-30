@@ -68,20 +68,22 @@ public class WoodpeckerTools {
 
     @PreAuthorize(DEPLOY_ADMIN)
     @McpTool(name = WOODPECKER_START_PIPELINE, metaProvider = AdminOnly.class,
-            description = "Starts a deploy to production: the latest pushed commit of the pipeline's live branch. Call it only when the user's own message asks for a deploy. It shows the user an approval card and waits for the answer, so don't ask for confirmation first. started says whether a deploy was started; a started one isn't finished yet.")
+            description = "Starts a deploy to production: the latest pushed commit of the branch the user names or, without one, of the working branch, which is looked up: the highest version branch, such as 2.1.1, or main. So never ask which branch to deploy. Call it only when the user's own message asks for a deploy. It shows the user an approval card and waits for the answer, so don't ask for confirmation first. started says whether a deploy was started; a started one isn't finished yet.")
     public StartResult startPipeline(
             McpSyncRequestContext context,
             @McpToolParam(description = PIPELINE) String pipeline,
-            @McpToolParam(required = false, description = "Only for solesonic-agents: the names of the agents to deploy. Use [\"all\"] only when the user asks for all agents.") List<String> agents) {
+            @McpToolParam(required = false, description = "Only for solesonic-agents: the names of the agents to deploy. Use [\"all\"] only when the user asks for all agents.") List<String> agents,
+            @McpToolParam(required = false, description = "The branch to deploy, only when the user names one, such as 2.1.1. Leave it out otherwise.") String branch) {
         CallerIdentity caller = CallerIdentity.requireCurrent();
         Outcome outcome = Outcome.FAILED;
         String auditedPipeline = pipeline;
         List<String> auditedAgents = agents;
+        String auditedBranch = branch;
         Long run = null;
         Selection[] asked = new Selection[1];
 
         try {
-            StartAttempt attempt = woodpeckerService.start(pipeline, agents, CallerTimeZone.of(context), selection -> {
+            StartAttempt attempt = woodpeckerService.start(pipeline, agents, branch, CallerTimeZone.of(context), selection -> {
                 asked[0] = selection;
                 return deployApproval.ask(context, selection);
             });
@@ -89,12 +91,14 @@ public class WoodpeckerTools {
             outcome = attempt.outcome();
             auditedPipeline = attempt.result().name();
             auditedAgents = attempt.result().agents();
+            auditedBranch = attempt.result().branch();
             run = attempt.result().run();
             return attempt.result();
         } catch (RuntimeException failure) {
             if (asked[0] != null) {
                 auditedPipeline = asked[0].pipeline().name();
                 auditedAgents = asked[0].agents();
+                auditedBranch = asked[0].pipeline().branch();
             }
 
             if (failure instanceof WoodpeckerFailureException woodpeckerFailure) {
@@ -105,9 +109,9 @@ public class WoodpeckerTools {
             log.error("A deploy could not be started", failure);
             throw new McpToolFailureException("izzy-bot couldn't start the deploy because of an error of its own. Nothing was started.");
         } finally {
-            auditLog.info("action={} user={} pipeline=\"{}\" agents=\"{}\" run={} outcome={}", WOODPECKER_START_PIPELINE,
+            auditLog.info("action={} user={} pipeline=\"{}\" agents=\"{}\" branch=\"{}\" run={} outcome={}", WOODPECKER_START_PIPELINE,
                     caller.userId(), auditValue(auditedPipeline),
-                    auditValue(auditedAgents == null ? null : String.join(",", auditedAgents)), run,
+                    auditValue(auditedAgents == null ? null : String.join(",", auditedAgents)), auditValue(auditedBranch), run,
                     outcome.name().toLowerCase(Locale.ROOT));
         }
     }

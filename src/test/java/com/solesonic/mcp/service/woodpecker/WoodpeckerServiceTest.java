@@ -75,7 +75,7 @@ class WoodpeckerServiceTest {
     }
 
     private StartAttempt start(String pipeline, String... agents) {
-        return service(Duration.ofSeconds(5)).start(pipeline, List.of(agents), ZONE, approve);
+        return service(Duration.ofSeconds(5)).start(pipeline, List.of(agents), null, ZONE, approve);
     }
 
     private String startFailure(String pipeline, String... agents) {
@@ -167,7 +167,7 @@ class WoodpeckerServiceTest {
     @ParameterizedTest
     @EnumSource(value = Decision.class, names = "APPROVED", mode = EnumSource.Mode.EXCLUDE)
     void anythingButAnApprovalStartsNothing(Decision decision) {
-        StartAttempt attempt = service(Duration.ofSeconds(5)).start("solesonic-llm-api", null, ZONE, answering(decision));
+        StartAttempt attempt = service(Duration.ofSeconds(5)).start("solesonic-llm-api", null, null, ZONE, answering(decision));
 
         assertFalse(attempt.result().started());
         assertTrue(attempt.result().message().endsWith("othing was started."), attempt.result().message());
@@ -218,7 +218,7 @@ class WoodpeckerServiceTest {
 
     @Test
     void aRunThatStartsWhileTheCardIsOpenStopsTheStart() {
-        StartAttempt attempt = service(Duration.ofSeconds(5)).start("solesonic-llm-api", null, ZONE, _ -> {
+        StartAttempt attempt = service(Duration.ofSeconds(5)).start("solesonic-llm-api", null, null, ZONE, _ -> {
             woodpecker.json(API_RUNS, "[" + run(11, "running", "") + "]");
             return Decision.APPROVED;
         });
@@ -271,7 +271,7 @@ class WoodpeckerServiceTest {
 
         woodpecker.routes.put(START_API, Mono::never);
         assertEquals(NOT_CONFIRMED, assertThrows(WoodpeckerFailureException.class, () -> service(Duration.ofMillis(300))
-                .start("solesonic-llm-api", null, ZONE, approve)).getMessage());
+                .start("solesonic-llm-api", null, null, ZONE, approve)).getMessage());
         verify(claims, never()).release(anyLong());
     }
 

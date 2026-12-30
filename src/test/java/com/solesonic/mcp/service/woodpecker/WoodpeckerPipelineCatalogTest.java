@@ -41,13 +41,13 @@ class WoodpeckerPipelineCatalogTest {
     });
 
     private String refusal(String pipeline, List<String> agents) {
-        return assertThrows(WoodpeckerFailureException.class, () -> catalog.resolveForStart(pipeline, agents)).getMessage();
+        return assertThrows(WoodpeckerFailureException.class, () -> catalog.resolveForStart(pipeline, agents, null)).getMessage();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"solesonic-llm-api", "Solesonic LLM API", " solesonic-llm-api ", "7"})
     void aPipelineIsFoundByNameOrRepositoryId(String input) {
-        Selection selection = catalog.resolveForStart(input, null);
+        Selection selection = catalog.resolveForStart(input, null, null);
 
         assertEquals(7, selection.pipeline().id());
         assertEquals("solesonic-llm-api", selection.pipeline().name());
@@ -58,7 +58,7 @@ class WoodpeckerPipelineCatalogTest {
     @ParameterizedTest
     @ValueSource(strings = {"nba-agent", "NBA agent", "nba"})
     void anAgentsNameMeansTheAgentsRepositoryWithThatAgent(String input) {
-        Selection selection = catalog.resolveForStart(input, List.of("log"));
+        Selection selection = catalog.resolveForStart(input, List.of("log"), null);
 
         assertEquals(1, selection.pipeline().id());
         assertEquals(List.of("log-agent", "nba-agent"), selection.agents());
@@ -67,7 +67,7 @@ class WoodpeckerPipelineCatalogTest {
     @Test
     void allNamesEveryAgent() {
         assertEquals(List.of("log-agent", "nba-agent", "tv-agent"),
-                catalog.resolveForStart("solesonic-agents", List.of("All")).agents());
+                catalog.resolveForStart("solesonic-agents", List.of("All"), null).agents());
     }
 
     @Test
@@ -108,7 +108,7 @@ class WoodpeckerPipelineCatalogTest {
     void aRepositoryThatCantBeReadDoesntStopTheOthers_andIsNotReportedAsNotFound() {
         woodpecker.fails(FakeWoodpecker.LOOKUP + "lexa-bot", new ConnectException("refused"));
 
-        assertEquals(7, catalog.resolveForStart("solesonic-llm-api", null).pipeline().id());
+        assertEquals(7, catalog.resolveForStart("solesonic-llm-api", null, null).pipeline().id());
         assertEquals("Woodpecker can't be reached right now.", refusal("lexa-bot", null));
         assertTrue(refusal("nope", null).startsWith("izzy-bot couldn't check every deploy pipeline"));
     }
@@ -127,5 +127,46 @@ class WoodpeckerPipelineCatalogTest {
         woodpecker.json(FakeWoodpecker.WORKFLOWS, "[{\"name\":\"new-agent\"}]");
         assertEquals(List.of("new-agent"), catalog.resolve("new-agent", null).agents());
         assertEquals(3, woodpecker.count(lookup));
+    }
+
+    private String branch(String pipeline, String named) {
+        return catalog.resolveForStart(pipeline, null, named).pipeline().branch();
+    }
+
+    @Test
+    void withoutABranchTheHighestVersionIsDeployed_andWithoutVersionsTheDefaultBranch() {
+        assertEquals("2.1.0", branch("solesonic-llm-api", null));
+        assertEquals("main", branch("lexa-bot", " "));
+
+        woodpecker.branches(7, "main", "2.9.0", "v2.10.0", "2.10", "feature/3.0.0", "3", "20261230");
+        assertEquals("v2.10.0", branch("solesonic-llm-api", null));
+    }
+
+    @Test
+    void aNewVersionIsDeployedAsSoonAsItIsPushed() {
+        assertEquals("2.1.0", branch("solesonic-llm-api", null));
+        woodpecker.branches(7, "main", "2.1.0", "2.1.1");
+        assertEquals("2.1.1", branch("solesonic-llm-api", null));
+    }
+
+    @Test
+    void aNamedBranchIsDeployed_andOneThatIsntThereRefused() {
+        assertEquals("2.0.0", branch("solesonic-llm-api", " 2.0.0 "));
+        assertEquals("main", branch("solesonic-llm-api", "Main"));
+        assertEquals("solesonic-llm-api has no branch '2.2.0'. Nothing was started. Its branches are: main, 2.0.0, 2.1.0, 2.1.0-draft.",
+                assertThrows(WoodpeckerFailureException.class, () -> branch("solesonic-llm-api", "2.2.0")).getMessage());
+    }
+
+    @Test
+    void everyPageOfBranchesIsRead() {
+        woodpecker.branches(7, java.util.stream.IntStream.range(0, 50).mapToObj(number -> "1." + number).toArray(String[]::new));
+        woodpecker.json("GET /api/repos/7/branches?page=2&perPage=50", "[\"2.1.1\"]");
+        assertEquals("2.1.1", branch("solesonic-llm-api", null));
+    }
+
+    @Test
+    void whenTheBranchesCantBeReadNothingIsGuessed() {
+        woodpecker.fails(FakeWoodpecker.branchesOf(7), new ConnectException("refused"));
+        assertThrows(WoodpeckerFailureException.class, () -> branch("solesonic-llm-api", null));
     }
 }

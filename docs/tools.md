@@ -122,14 +122,14 @@ Categories
     the number of one run. `solesonic-agents` is one pipeline that deploys a selection of agents.
   - `pipeline` is a name, a repository ID or an agent's name (`nba` and `nba-agent` both work). `agents` is only for
     `solesonic-agents`: a list of names, or `["all"]`.
-  - `woodpecker_start_pipeline` { pipeline, agents? } → `StartResult` { started, id, name, agents, run, state, createdAt, branch, commit, url, message }
-    - Deploys the latest pushed commit of the live branch (`woodpecker.repositories`), after the user approves a card
+  - `woodpecker_start_pipeline` { pipeline, agents?, branch? } → `StartResult` { started, id, name, agents, run, state, createdAt, branch, commit, url, message }
+    - Deploys the latest pushed commit of `branch` or, without one, of the branch with the highest version for a name (`2.1.1`), else the default branch, after the user approves a card
       (see ./elicitation.md). For `solesonic-agents`, `agents` is required.
     - Starts nothing, and shows no card, when the same deploy is already created, pending, running or blocked. For agents
       that counts only while a selected agent isn't done yet.
     - A start is sent once. When Woodpecker doesn't confirm it (a timeout, a lost connection or a `5xx`), the message says
       that it may have started, and a new start is refused for up to 60 seconds (`mcp:woodpecker:start:<id>` in Redis).
-    - Audit: one `INFO` line to `woodpecker.audit` for each call: user, pipeline, agents, run and outcome (`started`,
+    - Audit: one `INFO` line to `woodpecker.audit` for each call: user, pipeline, agents, branch, run and outcome (`started`,
       `running`, `rejected`, `expired`, `failed`, `unknown`).
   - `woodpecker_get_pipeline_status` { pipeline, agents? } → `StatusResult` { id, name, message, runs[] { run, state, createdAt, updatedAt, branch, commit, url, agents[] { name, state } } }
     - The latest run or, for named agents, the latest run of each, among the newest 50 started by hand. Runs of

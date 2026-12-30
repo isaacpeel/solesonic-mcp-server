@@ -1,6 +1,7 @@
 package com.solesonic.service.woodpecker;
 
 import com.solesonic.mcp.exception.woodpecker.WoodpeckerFailureException;
+import com.solesonic.model.woodpecker.WoodpeckerApi.Repository;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,6 +14,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,21 +23,32 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * The deploy pipelines: the configured repositories with their live branches, their IDs from Woodpecker and, for the
- * agents' repository, its agents. Finds the one a user means.
+ * The deploy pipelines: the configured repositories with their IDs from Woodpecker and, for the agents' repository, its agents.
+ * Finds the one a user means, and the branch to deploy: the one they name, else the working branch, which is the branch with the
+ * highest version for a name, such as {@code 2.1.1}, or the default branch where no branch is named after a version.
  */
 @Component
 public class WoodpeckerPipelineCatalog {
     private static final Duration KEPT = Duration.ofMinutes(5);
     private static final String ALL = "all";
+    private static final String MAIN = "main";
     private static final String AGENT_SUFFIX = "-agent";
     private static final int MAX_SHOWN_INPUT = 100;
+    private static final int MAX_SHOWN_BRANCHES = 20;
+    private static final Pattern VERSION = Pattern.compile("v?(\\d{1,9}(?:\\.\\d{1,9})+)");
 
-    /** @param agents the agents it deploys; empty for every repository but the agents' */
+    /**
+     * @param branch what is deployed; for a status, the default branch
+     * @param agents the agents it deploys; empty for every repository but the agents'
+     */
     public record Pipeline(long id, String name, String branch, List<String> agents) {
+        Pipeline on(String otherBranch) {
+            return new Pipeline(id, name, otherBranch, agents);
+        }
     }
 
     /** @param agents the ones asked for, by their full names; empty when none was named */
@@ -51,7 +65,7 @@ public class WoodpeckerPipelineCatalog {
     private final WoodpeckerClient woodpeckerClient;
     private final String owner;
     private final String agentsRepository;
-    private final Map<String, String> branches = new LinkedHashMap<>();
+    private final List<String> repositories;
     private final Clock clock;
     private volatile Snapshot snapshot;
 
@@ -63,24 +77,13 @@ public class WoodpeckerPipelineCatalog {
         this(woodpeckerClient, owner, agentsRepository, repositories, Clock.systemUTC());
     }
 
-    /** @param repositories each as {@code name:live-branch} */
     public WoodpeckerPipelineCatalog(WoodpeckerClient woodpeckerClient, String owner, String agentsRepository,
                                      List<String> repositories, Clock clock) {
         this.woodpeckerClient = woodpeckerClient;
         this.owner = owner;
         this.agentsRepository = agentsRepository;
         this.clock = clock;
-
-        for (String repository : repositories) {
-            String name = StringUtils.substringBefore(repository, ":").strip();
-            String branch = StringUtils.substringAfter(repository, ":").strip();
-
-            if (name.isEmpty() || branch.isEmpty()) {
-                throw new IllegalArgumentException("woodpecker.repositories needs name:branch, not '" + repository + "'");
-            }
-
-            branches.put(name, branch);
-        }
+        this.repositories = repositories.stream().map(String::strip).toList();
     }
 
     /** What a status question is about. For the agents' repository, no agents means its latest run. */
@@ -88,9 +91,42 @@ public class WoodpeckerPipelineCatalog {
         return resolve(pipeline, agents, false);
     }
 
-    /** What to deploy. The agents' repository needs a selection, because without one Woodpecker deploys every agent. */
-    public Selection resolveForStart(String pipeline, List<String> agents) {
-        return resolve(pipeline, agents, true);
+    /**
+     * What to deploy. The agents' repository needs a selection, because without one Woodpecker deploys every agent.
+     *
+     * @param branch the one the user named, or blank for the working branch. Always looked up, never kept: it may be minutes old
+     */
+    public Selection resolveForStart(String pipeline, List<String> agents, String branch) {
+        Selection selection = resolve(pipeline, agents, true);
+        Pipeline found = selection.pipeline();
+        List<String> branches = woodpeckerClient.branches(found.id());
+
+        return new Selection(found.on(StringUtils.isBlank(branch)
+                ? workingBranch(branches, found.branch())
+                : named(branch.strip(), branches, found.name())), selection.agents());
+    }
+
+    private static String workingBranch(List<String> branches, String defaultBranch) {
+        return branches.stream()
+                .filter(branch -> VERSION.matcher(branch).matches())
+                .max(Comparator.comparing(WoodpeckerPipelineCatalog::version, Arrays::compare))
+                .orElse(defaultBranch);
+    }
+
+    /** The numbers of a version, so that 2.10 comes after 2.9. */
+    private static int[] version(String branch) {
+        return Arrays.stream(StringUtils.removeStart(branch, "v").split("\\.")).mapToInt(Integer::parseInt).toArray();
+    }
+
+    private static String named(String branch, List<String> branches, String repository) {
+        return branches.stream()
+                .filter(branch::equals)
+                .findFirst()
+                .or(() -> branches.stream().filter(branch::equalsIgnoreCase).findFirst())
+                .orElseThrow(() -> WoodpeckerFailureException.notFound(repository + " has no branch '" + shown(branch)
+                        + "'. Nothing was started. Its branches are: "
+                        + branches.stream().limit(MAX_SHOWN_BRANCHES).collect(Collectors.joining(", "))
+                        + (branches.size() > MAX_SHOWN_BRANCHES ? ", ..." : "") + "."));
     }
 
     private Selection resolve(String pipeline, List<String> agents, boolean starting) {
@@ -108,8 +144,8 @@ public class WoodpeckerPipelineCatalog {
     }
 
     private Snapshot read() {
-        List<Read> reads = Flux.fromIterable(branches.entrySet())
-                .flatMapSequential(repository -> Mono.fromCallable(() -> read(repository.getKey(), repository.getValue()))
+        List<Read> reads = Flux.fromIterable(repositories)
+                .flatMapSequential(repository -> Mono.fromCallable(() -> read(repository))
                         .subscribeOn(Schedulers.boundedElastic()))
                 .collectList()
                 .block();
@@ -126,11 +162,13 @@ public class WoodpeckerPipelineCatalog {
         return snapshot;
     }
 
-    private Read read(String name, String branch) {
+    private Read read(String name) {
         try {
-            long id = woodpeckerClient.repository(owner, name).id();
+            Repository repository = woodpeckerClient.repository(owner, name);
+            long id = repository.id();
+            String branch = StringUtils.defaultIfBlank(repository.defaultBranch(), MAIN);
             List<String> agents = name.equals(agentsRepository)
-                    ? woodpeckerClient.workflows(id, branch).stream().sorted().toList()
+                    ? woodpeckerClient.workflows(id, workingBranch(woodpeckerClient.branches(id), branch)).stream().sorted().toList()
                     : List.of();
 
             return new Read(name, new Pipeline(id, name, branch, agents), null);
@@ -220,7 +258,7 @@ public class WoodpeckerPipelineCatalog {
             return itsOwn;
         }
 
-        String thePipelines = " The pipelines are: " + String.join(", ", branches.keySet()) + ".";
+        String thePipelines = " The pipelines are: " + String.join(", ", repositories) + ".";
 
         return known.unread().isEmpty()
                 ? WoodpeckerFailureException.notFound("No deploy pipeline matches '" + shown(input) + "'." + thePipelines)

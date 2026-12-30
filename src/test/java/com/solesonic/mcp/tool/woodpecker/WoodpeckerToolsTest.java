@@ -93,10 +93,10 @@ class WoodpeckerToolsTest {
     void everyStartLeavesOneAuditLine_andUsesTheCallersZone(Outcome outcome) {
         StartResult result = new StartResult(outcome == Outcome.STARTED, 1, "solesonic-agents", List.of("nba-agent"), 80L,
                 "pending", null, "main", null, null, "message");
-        when(service.start(eq("nba"), any(), eq(BERLIN), any())).thenReturn(new StartAttempt(outcome, result));
+        when(service.start(eq("nba"), any(), eq("main"), eq(BERLIN), any())).thenReturn(new StartAttempt(outcome, result));
 
-        assertEquals(result, tools.startPipeline(context, "nba", null));
-        assertEquals("action=woodpecker_start_pipeline user=" + USER + " pipeline=\"solesonic-agents\" agents=\"nba-agent\" run=80 outcome="
+        assertEquals(result, tools.startPipeline(context, "nba", null, "main"));
+        assertEquals("action=woodpecker_start_pipeline user=" + USER + " pipeline=\"solesonic-agents\" agents=\"nba-agent\" branch=\"main\" run=80 outcome="
                 + outcome.name().toLowerCase(Locale.ROOT), auditLine());
     }
 
@@ -104,24 +104,24 @@ class WoodpeckerToolsTest {
     void anUnconfirmedStartIsAuditedAsUnknown_withWhatWasApproved() {
         Selection selection = new Selection(new Pipeline(1, "solesonic-agents", "main", List.of("nba-agent")), List.of("nba-agent"));
         when(approval.ask(context, selection)).thenReturn(Decision.APPROVED);
-        when(service.start(any(), any(), any(), any())).thenAnswer(call -> {
-            assertEquals(Decision.APPROVED, call.<Function<Selection, Decision>>getArgument(3).apply(selection));
+        when(service.start(any(), any(), any(), any(), any())).thenAnswer(call -> {
+            assertEquals(Decision.APPROVED, call.<Function<Selection, Decision>>getArgument(4).apply(selection));
             throw WoodpeckerFailureException.notConfirmed();
         });
 
-        assertThrows(WoodpeckerFailureException.class, () -> tools.startPipeline(context, "nba", null));
-        assertTrue(auditLine().endsWith("pipeline=\"solesonic-agents\" agents=\"nba-agent\" run=null outcome=unknown"), auditLine());
+        assertThrows(WoodpeckerFailureException.class, () -> tools.startPipeline(context, "nba", null, null));
+        assertTrue(auditLine().endsWith("pipeline=\"solesonic-agents\" agents=\"nba-agent\" branch=\"main\" run=null outcome=unknown"), auditLine());
     }
 
     @Test
     void theAuditLineCantBeForged_andAnUnexpectedFailureLeaksNothing() {
-        when(service.start(any(), any(), any(), any())).thenThrow(new IllegalStateException("redis://secret"));
+        when(service.start(any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("redis://secret"));
 
         McpToolFailureException failure = assertThrows(McpToolFailureException.class,
-                () -> tools.startPipeline(context, "a\"\nb", List.of("c\r\"d")));
+                () -> tools.startPipeline(context, "a\"\nb", List.of("c\r\"d"), "2\n\"1"));
 
         assertFalse(failure.getMessage().contains("secret"));
-        assertTrue(auditLine().endsWith("pipeline=\"ab\" agents=\"cd\" run=null outcome=failed"), auditLine());
+        assertTrue(auditLine().endsWith("pipeline=\"ab\" agents=\"cd\" branch=\"21\" run=null outcome=failed"), auditLine());
     }
 
     @Test

@@ -43,11 +43,22 @@ class FakeWoodpecker {
 
     FakeWoodpecker() {
         json(LOOKUP + "solesonic-agents", "{\"id\":1,\"name\":\"solesonic-agents\"}");
-        json(LOOKUP + "solesonic-llm-api", "{\"id\":7,\"name\":\"solesonic-llm-api\"}");
+        json(LOOKUP + "solesonic-llm-api", "{\"id\":7,\"name\":\"solesonic-llm-api\",\"default_branch\":\"main\"}");
         json(LOOKUP + "lexa-bot", "{\"id\":9,\"name\":\"lexa-bot\"}");
         json(WORKFLOWS, "[{\"name\":\"log-agent\"},{\"name\":\"nba-agent\"},{\"name\":\"tv-agent\"}]");
+        branches(1, "main", "old-idea");
+        branches(7, "main", "2.0.0", "2.1.0", "2.1.0-draft");
+        branches(9, "main");
         json(AGENT_RUNS, "[]");
         json(API_RUNS, "[]");
+    }
+
+    static String branchesOf(long repository) {
+        return "GET /api/repos/" + repository + "/branches?page=1&perPage=50";
+    }
+
+    void branches(long repository, String... names) {
+        json(branchesOf(repository), jsonMapper.writeValueAsString(names));
     }
 
     void json(String request, String body) {
@@ -80,7 +91,7 @@ class FakeWoodpecker {
 
     WoodpeckerPipelineCatalog catalog(WoodpeckerClient client, Clock clock) {
         return new WoodpeckerPipelineCatalog(client, "isaacpeel", "solesonic-agents",
-                List.of("solesonic-agents:main", "solesonic-llm-api:2.1.0", "lexa-bot:main"), clock);
+                List.of("solesonic-agents", "solesonic-llm-api", "lexa-bot"), clock);
     }
 
     private Mono<ClientResponse> answer(ClientRequest request) {

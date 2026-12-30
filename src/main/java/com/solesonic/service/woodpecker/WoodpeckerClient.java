@@ -19,6 +19,7 @@ import reactor.util.retry.Retry;
 import java.net.ConnectException;
 import java.net.UnknownHostException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
@@ -30,6 +31,8 @@ import static com.solesonic.mcp.config.woodpecker.WoodpeckerClientConfig.WOODPEC
 public class WoodpeckerClient {
     private static final Logger log = LoggerFactory.getLogger(WoodpeckerClient.class);
 
+    private static final int BRANCH_PAGE = 50;
+    private static final int MAX_BRANCH_PAGES = 20;
     private static final Duration READ_LIMIT = Duration.ofSeconds(10);
     /** Longer than a read, because Woodpecker asks GitHub first. */
     private static final Duration START_LIMIT = Duration.ofSeconds(30);
@@ -53,6 +56,23 @@ public class WoodpeckerClient {
         return read(new ParameterizedTypeReference<Repository>() {
         }, "/api/repos/lookup/{owner}/{name}", owner, name)
                 .orElseThrow(() -> WoodpeckerFailureException.answered("an empty answer"));
+    }
+
+    /** The names of all the repository's branches, as GitHub has them now. */
+    public List<String> branches(long repositoryId) {
+        List<String> branches = new ArrayList<>();
+
+        for (int page = 1; page <= MAX_BRANCH_PAGES; page++) {
+            List<String> found = read(new ParameterizedTypeReference<List<String>>() {
+            }, "/api/repos/{id}/branches?page={page}&perPage={perPage}", repositoryId, page, BRANCH_PAGE).orElse(List.of());
+            branches.addAll(found);
+
+            if (found.size() < BRANCH_PAGE) {
+                break;
+            }
+        }
+
+        return branches;
     }
 
     /** The names of a branch's workflows, whatever their conditions. */

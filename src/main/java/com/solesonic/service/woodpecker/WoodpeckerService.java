@@ -80,13 +80,14 @@ public class WoodpeckerService {
     // --- starting ------------------------------------------------------------------------------------------
 
     /**
-     * Deploys the head of the pipeline's live branch once {@code approval} says so.
+     * Deploys the head of a branch once {@code approval} says so.
      *
+     * @param branch the one the user named, or blank for the working branch
      * @throws WoodpeckerFailureException when nothing was started, or, with {@link Kind#UNKNOWN}, when that isn't known
      */
-    public StartAttempt start(String pipeline, List<String> agents, ZoneId zone, Function<Selection, Decision> approval) {
+    public StartAttempt start(String pipeline, List<String> agents, String branch, ZoneId zone, Function<Selection, Decision> approval) {
         try {
-            Selection selection = catalog.resolveForStart(pipeline, agents);
+            Selection selection = catalog.resolveForStart(pipeline, agents, branch);
             Optional<StartAttempt> running = running(selection, zone);
 
             if (running.isPresent()) {
