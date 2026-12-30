@@ -102,7 +102,6 @@ public class DeployApproval {
 
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("pipeline", pipeline.name());
-        fields.put("repositoryId", pipeline.id());
         fields.put("branch", pipeline.branch());
         if (!agents.isEmpty()) {
             fields.put("agents", agents);

@@ -109,7 +109,7 @@ class DeployApprovalTest {
         assertEquals("approval", interrupt().get("kind"));
         assertEquals("normal", interrupt().get("severity"));
         assertEquals(Map.of("type", "woodpecker.pipeline.start", "fields", Map.of("pipeline", "solesonic-agents",
-                "repositoryId", 1L, "branch", "main", "agents", List.of("log-agent", "nba-agent"))), interrupt().get("proposal"));
+                "branch", "main", "agents", List.of("log-agent", "nba-agent"))), interrupt().get("proposal"));
         assertTrue(interrupt().get("proposalHash").toString().startsWith("sha256:"));
         assertEquals(List.of("decision", "interruptId"), shown.get().requestedSchema().get("required"));
     }
