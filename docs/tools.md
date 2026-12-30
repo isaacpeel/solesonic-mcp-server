@@ -136,10 +136,11 @@ Categories
       `solesonic-woodpecker` ("deploy outdated") aren't counted.
     - `state` is `created`, `pending`, `running`, `success`, `failure`, `killed`, `canceled`, `skipped`, `error`, `blocked` or `declined`.
 
-  - `woodpecker_get_run` { id, run } → `RunProgress` { id, name, run, state, progress, activity, createdAt, finishedAt, branch, commit, url, agents[] { name, state } }
+  - `woodpecker_get_run` { id, run } → `RunProgress` { id, name, run, state, progress, activity, createdAt, finishedAt, branch, commit, url, agents[] { name, state }, stages[] { name, state, done, total, startedAt, finishedAt } }
     - One run, for the progress card in chat, which llm-api asks for every few seconds. `progress` is the share of the
       run's steps that are done; `activity` is what it is doing ("Testing nba-agent") or, after a failure, was doing.
-      llm-api doesn't offer it to the chat model.
+      A stage is the steps of one name in all of the run's workflows, `done` of `total` of them ended; `stages` is null
+      until Woodpecker has created them. llm-api doesn't offer it to the chat model.
 
 - Web Search Tools
   - web_search

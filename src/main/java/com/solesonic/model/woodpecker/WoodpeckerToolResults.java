@@ -28,12 +28,23 @@ public final class WoodpeckerToolResults {
      * @param progress 0 to 100: the share of its steps that are done
      * @param activity what it is doing, such as "Testing nba-agent"; for one that failed, what it was doing then; null
      *                 when it succeeded
+     * @param stages   its stages in order; null while Woodpecker hasn't created them yet
      */
     public record RunProgress(long id, String name, long run, String state, int progress, String activity,
                               String createdAt, String finishedAt, String branch, String commit, String url,
-                              List<AgentState> agents) {
+                              List<AgentState> agents, List<Stage> stages) {
     }
 
     public record AgentState(String name, String state) {
+    }
+
+    /**
+     * The steps of one name in all of a run's workflows, such as every agent's build.
+     *
+     * @param state      Woodpecker's own; running from its first step's start to its last one's end, unless one failed
+     * @param done       how many of its steps have ended
+     * @param finishedAt null until all of them have ended
+     */
+    public record Stage(String name, String state, int done, int total, String startedAt, String finishedAt) {
     }
 }

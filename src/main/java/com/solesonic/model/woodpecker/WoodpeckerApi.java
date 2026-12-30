@@ -38,8 +38,9 @@ public final class WoodpeckerApi {
         }
     }
 
+    /** {@code started} and {@code finished} are Unix seconds, 0 for not yet. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Step(String name, String state) {
+    public record Step(String name, String state, long started, long finished) {
     }
 
     public record StartOptions(String branch, String message, Map<String, String> variables) {

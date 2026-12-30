@@ -9,6 +9,7 @@ import com.solesonic.model.woodpecker.WoodpeckerApi.Workflow;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.AgentState;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunProgress;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunStatus;
+import com.solesonic.model.woodpecker.WoodpeckerToolResults.Stage;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
 import com.solesonic.service.woodpecker.WoodpeckerPipelineCatalog.Pipeline;
@@ -21,6 +22,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -257,7 +259,38 @@ public class WoodpeckerService {
 
         return new RunProgress(pipeline.id(), pipeline.name(), run.number(), run.status(), percent(run), activity(run),
                 time(run.created(), zone), time(run.finished(), zone), run.branch(), run.commit(), url(pipeline, run),
-                orNull(agents));
+                orNull(agents), orNull(stages(run, zone)));
+    }
+
+    private static List<Stage> stages(Run run, ZoneId zone) {
+        Map<String, List<Step>> byName = new LinkedHashMap<>();
+        run.workflows().stream().flatMap(workflow -> workflow.steps().stream())
+                .forEach(step -> byName.computeIfAbsent(step.name(), _ -> new ArrayList<>()).add(step));
+
+        return byName.entrySet().stream().map(stage -> stage(stage.getKey(), stage.getValue(), zone)).toList();
+    }
+
+    private static Stage stage(String name, List<Step> steps, ZoneId zone) {
+        int done = (int) steps.stream().filter(step -> !ACTIVE.contains(step.state())).count();
+        long started = steps.stream().mapToLong(Step::started).filter(time -> time > 0).min().orElse(0);
+        long finished = done < steps.size() ? 0 : steps.stream().mapToLong(Step::finished).max().orElse(0);
+
+        return new Stage(name, stageState(steps, done), done, steps.size(), time(started, zone), time(finished, zone));
+    }
+
+    private static String stageState(List<Step> steps, int done) {
+        List<String> states = steps.stream().map(Step::state).toList();
+        Optional<String> failed = states.stream().filter(FAILED::contains).findFirst();
+
+        if (failed.isPresent()) {
+            return failed.get();
+        }
+
+        if (done < steps.size()) {
+            return done > 0 || states.contains(RUNNING) ? RUNNING : states.getFirst();
+        }
+
+        return states.contains(SUCCESS) ? SUCCESS : states.getFirst();
     }
 
     private static int percent(Run run) {

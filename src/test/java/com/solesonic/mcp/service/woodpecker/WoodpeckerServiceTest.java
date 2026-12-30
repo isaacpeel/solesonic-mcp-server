@@ -3,6 +3,7 @@ package com.solesonic.mcp.service.woodpecker;
 import com.solesonic.mcp.exception.woodpecker.WoodpeckerFailureException;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.AgentState;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunProgress;
+import com.solesonic.model.woodpecker.WoodpeckerToolResults.Stage;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunStatus;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
@@ -385,6 +386,36 @@ class WoodpeckerServiceTest {
         assertEquals(List.of(new AgentState("nba-agent", "success"), new AgentState("log-agent", "running")), progress.agents());
         assertEquals("2026-12-30T07:02:00-05:00", progress.finishedAt());
         assertEquals("https://ci.test/repos/1/pipeline/80", progress.url());
+    }
+
+    @Test
+    void theStagesAreTheStepsOfAllWorkflowsByName() {
+        RunProgress progress = progress("running",
+                """
+                {"name":"nba-agent","state":"running","children":[
+                 {"name":"git","state":"success","started":1798632000,"finished":1798632005},
+                 {"name":"build","state":"success","started":1798632005,"finished":1798632065},
+                 {"name":"test","state":"pending"}]}""",
+                """
+                {"name":"log-agent","state":"pending","children":[
+                 {"name":"git","state":"success","started":1798632002,"finished":1798632010},
+                 {"name":"build","state":"pending"},
+                 {"name":"test","state":"pending"}]}""");
+
+        assertEquals(List.of(
+                new Stage("git", "success", 2, 2, "2026-12-30T07:00:00-05:00", "2026-12-30T07:00:10-05:00"),
+                new Stage("build", "running", 1, 2, "2026-12-30T07:00:05-05:00", null),
+                new Stage("test", "pending", 0, 2, null, null)), progress.stages());
+    }
+
+    @Test
+    void aStageFailsWithAnyOfItsSteps_andIsSkippedOnlyWhenAllAre() {
+        List<Stage> stages = progress("failure",
+                workflow("nba-agent", "failure", "build", "success", "test", "failure", "deploy", "skipped"),
+                workflow("log-agent", "running", "build", "skipped", "test", "running", "deploy", "skipped")).stages();
+
+        assertEquals(List.of("success", "failure", "skipped"), stages.stream().map(Stage::state).toList());
+        assertNull(progress("created").stages());
     }
 
     @Test
