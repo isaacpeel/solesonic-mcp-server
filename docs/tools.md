@@ -112,6 +112,27 @@ Categories
   - Audit: each write or delete logs one `INFO` line to `github.audit` in the application log: action, user,
     repository, target and outcome (`ok`, `denied`, `failed`, `unknown`, `replayed`). It holds no comment text.
 
+- Deploy Tools (`WoodpeckerTools`)
+  - Start and check deploys in Woodpecker (ci.izzy-bot.com), for administrators: `ROLE_MCP-DEPLOY-ADMIN`. Other callers
+    don't see them in `tools/list` (see ./authorization.md). All calls use one shared Woodpecker token.
+  - A pipeline is a repository in Woodpecker. Its name is the repository's name and its `id` is the repository ID; `run` is
+    the number of one run. `solesonic-agents` is one pipeline that deploys a selection of agents.
+  - `pipeline` is a name, a repository ID or an agent's name (`nba` and `nba-agent` both work). `agents` is only for
+    `solesonic-agents`: a list of names, or `["all"]`.
+  - `woodpecker_start_pipeline` { pipeline, agents? } → `StartResult` { started, id, name, agents, run, state, createdAt, branch, commit, url, message }
+    - Deploys the latest pushed commit of the live branch (`woodpecker.repositories`), after the user approves a card
+      (see ./elicitation.md). For `solesonic-agents`, `agents` is required.
+    - Starts nothing, and shows no card, when the same deploy is already created, pending, running or blocked. For agents
+      that counts only while a selected agent isn't done yet.
+    - A start is sent once. When Woodpecker doesn't confirm it (a timeout, a lost connection or a `5xx`), the message says
+      that it may have started, and a new start is refused for up to 60 seconds (`mcp:woodpecker:start:<id>` in Redis).
+    - Audit: one `INFO` line to `woodpecker.audit` for each call: user, pipeline, agents, run and outcome (`started`,
+      `running`, `rejected`, `expired`, `failed`, `unknown`).
+  - `woodpecker_get_pipeline_status` { pipeline, agents? } → `StatusResult` { id, name, message, runs[] { run, state, createdAt, updatedAt, branch, commit, url, agents[] { name, state } } }
+    - The latest run or, for named agents, the latest run of each, among the newest 50 started by hand. Runs of
+      `solesonic-woodpecker` ("deploy outdated") aren't counted.
+    - `state` is `created`, `pending`, `running`, `success`, `failure`, `killed`, `canceled`, `skipped`, `error`, `blocked` or `declined`.
+
 - Web Search Tools
   - web_search
     - Description: General web search

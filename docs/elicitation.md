@@ -72,9 +72,13 @@ Best Practices
 - Use Web Search tools sparingly during elicitation to validate assumptions or gather references.
 
 Interactive confirmations
-- No tool on this server elicits any more. The Jira confirmations and the assignee picker moved to the Jira agents
+- `woodpecker_start_pipeline` asks the user to approve a deploy (`DeployApproval`). The question carries the caller's
+  `chatId` and, under `solesonic/interrupt` in `_meta`, the approval card that the UI shows. The tool stops waiting after
+  8 minutes, because llm-api gives up on the whole call after 10. Only `decision: approve` with that card's
+  `interruptId` approves; anything else, or a client that can't show the question, starts nothing.
+- No other tool elicits. The Jira confirmations and the assignee picker moved to the Jira agents
   in solesonic-agents (`agents/jira-agent`), which ask the user through llm-api before they call a `jira_*` write.
-  The notes below on the request timeout still apply to any future tool that elicits.
+  The notes below on the request timeout apply to every tool that elicits.
 
 Request timeout — why this matters
 - `spring.ai.mcp.server.request-timeout` (in `application.properties`, currently `600s`) bounds every **server-initiated** request, elicitation included. It does not affect tool execution or inbound client requests.

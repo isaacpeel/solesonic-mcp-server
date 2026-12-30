@@ -24,11 +24,11 @@ The NBA agent and the A2A server it was served by moved to `solesonic-agents` (`
 
 ### MCP tools and prompts
 
-Tools are plain `@Service` beans with `@McpTool`-annotated methods (`mcp/tool/**`); Spring AI's annotation scanning registers them — there is no `ToolCallbackProvider` bean. Each tool method carries `@PreAuthorize("hasAuthority('ROLE_MCP-...')")`, enforced by `@EnableMethodSecurity`. `SolesonicTool.availableTools(Class...)` reflects over `@McpTool` methods to build a tool list for prompt injection.
+Tools are plain `@Service` beans with `@McpTool`-annotated methods (`mcp/tool/**`); Spring AI's annotation scanning registers them — there is no `ToolCallbackProvider` bean. Each tool method carries `@PreAuthorize("hasAuthority('ROLE_MCP-...')")`, enforced by `@EnableMethodSecurity`. A tool with `solesonic/adminOnly` in its `_meta` (`metaProvider`) is also left out of `tools/list` for callers without an admin role (`AdminToolListFilter`). `SolesonicTool.availableTools(Class...)` reflects over `@McpTool` methods to build a tool list for prompt injection.
 
 Prompts are `@McpPrompt` methods in `mcp/prompt/PromptProvider`, rendered from StringTemplate `.st` files under `src/main/resources/prompt/**` via `PromptUtil.buildPromptResult`. Graph nodes render the same `.st` files directly with Spring AI `PromptTemplate`.
 
-No tool elicits: approval of Jira writes happens in the agents, and every Jira write takes an `idempotencyKey` (`JiraIdempotencyStore`). Long-running tools stream progress via `ProgressReporter` (`mcp/progress`) over `McpSyncRequestContext`.
+Only `woodpecker_start_pipeline` elicits: it asks for approval itself (`DeployApproval`). Approval of Jira writes happens in the agents, and every Jira write takes an `idempotencyKey` (`JiraIdempotencyStore`). Long-running tools stream progress via `ProgressReporter` (`mcp/progress`) over `McpSyncRequestContext`.
 
 ### Security
 

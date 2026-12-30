@@ -191,6 +191,10 @@ account — the client behind the `atlassian-token-broker` client-credentials re
 That is separate from the caller's token and is a common cause of a Gmail tool failing for a caller
 whose own roles are correct.
 
+`ROLE_MCP-DEPLOY-ADMIN` guards both `woodpecker_*` tools, which start and check production deploys. They are also hidden:
+`AdminToolListFilter` leaves every tool with `"solesonic/adminOnly": true` in its `_meta` out of `tools/list`, unless the
+caller has `ROLE_MCP-DEPLOY-ADMIN` or `ROLE_MCP-TOOL-CATALOG`. The second is for llm-api's service account, which lists the
+tools for chat; it can't run them. Hiding is no protection, so an admin-only tool needs its `@PreAuthorize` too.
 
 The `github_*` tools check no role: each has `isAuthenticated()`, and GitHub decides what the caller's own
 account may read, write or delete. The caller needs a connected GitHub account (Solesonic settings,

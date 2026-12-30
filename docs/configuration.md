@@ -55,6 +55,12 @@ Key properties (environment variables in parentheses)
 - GitHub
   - github.api.uri=https://api.github.com
 
+- Woodpecker (deploy tools)
+  - woodpecker.api.uri=(${WOODPECKER_URL:https://ci.izzy-bot.com})
+  - woodpecker.api.token=(${WOODPECKER_API_TOKEN}) — required. A personal token of a Woodpecker user, with all of that user's rights. Resetting it in Woodpecker revokes every token of that user.
+  - woodpecker.owner, woodpecker.agents-repository — the GitHub owner, and the repository that deploys a selection of agents
+  - woodpecker.repositories — `name:live-branch`, separated by commas. Chat deploys that branch, so change it here when a live branch changes in `solesonic-woodpecker/apps/*.env`.
+
 - Redis
   - Chat memory and the Jira idempotency keys use the server set by `REDIS_HOST`/`REDIS_PORT`. Inside the Docker network that is `solesonic-mcp-redis:6379`.
   - The `local` profile overrides the port to 6380, the host port `docker/docker-compose.yml` publishes for `solesonic-mcp-redis`. Start it with `docker compose -f docker/docker-compose.yml up -d solesonic-mcp-redis`.

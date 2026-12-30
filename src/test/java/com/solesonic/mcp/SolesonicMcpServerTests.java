@@ -1,14 +1,43 @@
 package com.solesonic.mcp;
 
+import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
 class SolesonicMcpServerTests {
+
+    @Autowired
+    private McpSyncServer mcpSyncServer;
+
     @Test
     void contextLoads() {
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"woodpecker_start_pipeline", "woodpecker_get_pipeline_status"})
+    void theDeployToolsAreRegisteredAsAdminOnly_withTheirInputs(String name) {
+        Tool tool = mcpSyncServer.listTools().stream().filter(listed -> name.equals(listed.name())).findFirst().orElseThrow();
+
+        assertFalse(tool.description().isBlank());
+        assertEquals(Map.of("solesonic/adminOnly", true, "solesonic/requiredRole", "mcp-deploy-admin"), tool.meta());
+        assertEquals(List.of("pipeline"), tool.inputSchema().get("required"));
+
+        Map<?, ?> properties = (Map<?, ?>) tool.inputSchema().get("properties");
+        assertEquals(2, properties.size());
+        assertEquals("string", ((Map<?, ?>) properties.get("pipeline")).get("type"));
+        assertEquals("array", ((Map<?, ?>) properties.get("agents")).get("type"));
+    }
 }
