@@ -26,6 +26,14 @@ class SolesonicMcpServerTests {
     void contextLoads() {
     }
 
+    @Test
+    void theRunToolIsAdminOnlyToo() {
+        Tool tool = mcpSyncServer.listTools().stream().filter(listed -> "woodpecker_get_run".equals(listed.name())).findFirst().orElseThrow();
+
+        assertEquals(true, tool.meta().get("solesonic/adminOnly"));
+        assertEquals(List.of("id", "run"), tool.inputSchema().get("required"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"woodpecker_start_pipeline", "woodpecker_get_pipeline_status"})
     void theDeployToolsAreRegisteredAsAdminOnly_withTheirInputs(String name) {

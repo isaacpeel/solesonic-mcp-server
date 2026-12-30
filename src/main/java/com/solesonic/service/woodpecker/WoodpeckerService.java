@@ -4,8 +4,10 @@ import com.solesonic.mcp.exception.woodpecker.WoodpeckerFailureException;
 import com.solesonic.mcp.exception.woodpecker.WoodpeckerFailureException.Kind;
 import com.solesonic.model.woodpecker.WoodpeckerApi.Run;
 import com.solesonic.model.woodpecker.WoodpeckerApi.StartOptions;
+import com.solesonic.model.woodpecker.WoodpeckerApi.Step;
 import com.solesonic.model.woodpecker.WoodpeckerApi.Workflow;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.AgentState;
+import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunProgress;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunStatus;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
@@ -30,7 +32,15 @@ import java.util.function.Function;
 public class WoodpeckerService {
     private static final String AGENTS = "AGENTS";
     private static final String ERROR = "error";
-    private static final Set<String> ACTIVE = Set.of("created", "pending", "running", "blocked");
+    private static final String RUNNING = "running";
+    private static final String SUCCESS = "success";
+    private static final Set<String> ACTIVE = Set.of("created", "pending", RUNNING, "blocked");
+    private static final Set<String> FAILED = Set.of("failure", ERROR, "killed");
+    private static final String WAITING = "Waiting to start";
+
+    /** The steps of the repositories' workflow files, and Woodpecker's own first one. */
+    private static final Map<String, String> STEP_ACTIVITIES = Map.of(
+            "git", "Cloning", "checkout", "Checking out", "build", "Building", "test", "Testing", "deploy", "Deploying");
 
     /** How the user answered the approval card. */
     public enum Decision {
@@ -197,9 +207,7 @@ public class WoodpeckerService {
         }
 
         Run latest = woodpeckerClient.run(pipeline.id(), listed.getFirst().number());
-        List<AgentState> agents = pipeline.agents().isEmpty() ? List.of() : latest.workflows().stream()
-                .map(workflow -> new AgentState(workflow.name(), workflow.state()))
-                .toList();
+        List<AgentState> agents = pipeline.agents().isEmpty() ? List.of() : agentStates(latest);
 
         return new StatusResult(pipeline.id(), pipeline.name(), null, List.of(runStatus(pipeline, latest, agents, zone)));
     }
@@ -238,6 +246,66 @@ public class WoodpeckerService {
                 run.branch(), run.commit(), url(pipeline, run), orNull(agents));
     }
 
+    // --- progress ------------------------------------------------------------------------------------------
+
+    /** One run of a known pipeline, for a progress display. */
+    public RunProgress progress(long repositoryId, long number, ZoneId zone) {
+        Pipeline pipeline = catalog.resolve(String.valueOf(repositoryId), null).pipeline();
+        Run run = woodpeckerClient.run(pipeline.id(), number);
+        List<AgentState> agents = pipeline.agents().isEmpty() ? List.of() : agentStates(run);
+
+        return new RunProgress(pipeline.id(), pipeline.name(), run.number(), run.status(), percent(run), activity(run),
+                time(run.created(), zone), time(run.finished(), zone), run.branch(), run.commit(), url(pipeline, run),
+                orNull(agents));
+    }
+
+    private static int percent(Run run) {
+        if (SUCCESS.equals(run.status())) {
+            return 100;
+        }
+
+        List<Step> steps = run.workflows().stream().flatMap(workflow -> workflow.steps().stream()).toList();
+
+        if (steps.isEmpty()) {
+            return 0;
+        }
+
+        long done = steps.stream().filter(step -> !ACTIVE.contains(step.state())).count();
+        return (int) Math.min(99, done * 100 / steps.size());
+    }
+
+    private static String activity(Run run) {
+        if (!ACTIVE.contains(run.status())) {
+            return SUCCESS.equals(run.status()) ? null : firstStep(run, FAILED).orElse(null);
+        }
+
+        if ("blocked".equals(run.status())) {
+            return "Waiting for approval in Woodpecker";
+        }
+
+        //Between two steps none is running, so the next one is named.
+        boolean begun = run.workflows().stream().flatMap(workflow -> workflow.steps().stream())
+                .anyMatch(step -> !ACTIVE.contains(step.state()));
+
+        return firstStep(run, Set.of(RUNNING))
+                .or(() -> begun ? firstStep(run, ACTIVE) : Optional.empty())
+                .orElse(WAITING);
+    }
+
+    private static Optional<String> firstStep(Run run, Set<String> states) {
+        for (Workflow workflow : run.workflows()) {
+            for (Step step : workflow.steps()) {
+                if (states.contains(step.state())) {
+                    String activity = STEP_ACTIVITIES.getOrDefault(step.name(), "Working on");
+                    boolean named = run.workflows().size() > 1 || !STEP_ACTIVITIES.containsKey(step.name());
+                    return Optional.of(named ? activity + " " + workflow.name() : activity);
+                }
+            }
+        }
+
+        return Optional.empty();
+    }
+
     // --- runs ----------------------------------------------------------------------------------------------
 
     /** The agent's state in a run; empty when the run leaves the agent out. */
@@ -271,6 +339,12 @@ public class WoodpeckerService {
 
     private String url(Pipeline pipeline, Run run) {
         return uri + "/repos/" + pipeline.id() + "/pipeline/" + run.number();
+    }
+
+    private static List<AgentState> agentStates(Run run) {
+        return run.workflows().stream()
+                .map(workflow -> new AgentState(workflow.name(), workflow.state()))
+                .toList();
     }
 
     private static String time(long unixSeconds, ZoneId zone) {

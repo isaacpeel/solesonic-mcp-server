@@ -20,9 +20,9 @@ public final class WoodpeckerApi {
     public record WorkflowName(String name) {
     }
 
-    /** {@code created} and {@code updated} are Unix seconds. A list of runs leaves out {@code workflows}. */
+    /** {@code created}, {@code updated} and {@code finished} are Unix seconds, 0 for not yet. A list of runs leaves out {@code workflows}. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Run(long number, String status, long created, long updated, String branch, String commit,
+    public record Run(long number, String status, long created, long updated, long finished, String branch, String commit,
                       Map<String, String> variables,
                       @JsonProperty("selected_workflow") String selectedWorkflow,
                       List<Workflow> workflows) {
@@ -32,7 +32,14 @@ public final class WoodpeckerApi {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Workflow(String name, String state) {
+    public record Workflow(String name, String state, @JsonProperty("children") List<Step> steps) {
+        public Workflow {
+            steps = steps == null ? List.of() : List.copyOf(steps);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Step(String name, String state) {
     }
 
     public record StartOptions(String branch, String message, Map<String, String> variables) {

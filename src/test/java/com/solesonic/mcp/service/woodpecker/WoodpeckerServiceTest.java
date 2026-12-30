@@ -2,6 +2,7 @@ package com.solesonic.mcp.service.woodpecker;
 
 import com.solesonic.mcp.exception.woodpecker.WoodpeckerFailureException;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.AgentState;
+import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunProgress;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunStatus;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
@@ -353,6 +354,77 @@ class WoodpeckerServiceTest {
         StatusResult result = status("tv-agent");
         assertTrue(result.runs().isEmpty());
         assertEquals("No recent run of tv-agent.", result.message());
+    }
+
+    // --- progress ------------------------------------------------------------------------------------------
+
+    private static String workflow(String name, String state, String... stepAndState) {
+        List<String> steps = new ArrayList<>();
+        for (int index = 0; index < stepAndState.length; index += 2) {
+            steps.add("{\"name\":\"" + stepAndState[index] + "\",\"state\":\"" + stepAndState[index + 1] + "\"}");
+        }
+        return "{\"name\":\"" + name + "\",\"state\":\"" + state + "\",\"children\":[" + String.join(",", steps) + "]}";
+    }
+
+    private RunProgress progress(String state, String... workflows) {
+        agentRun(80, state, ",\"finished\":1798632120,\"workflows\":[" + String.join(",", workflows) + "]");
+        return service(Duration.ofSeconds(5)).progress(1, 80, ZONE);
+    }
+
+    @Test
+    void theProgressCountsFinishedSteps_andNamesTheOneRunning() {
+        RunProgress progress = progress("running",
+                workflow("nba-agent", "success", "git", "success", "deploy", "success"),
+                workflow("log-agent", "running", "git", "success", "test", "running"));
+
+        assertEquals(1, progress.id());
+        assertEquals("solesonic-agents", progress.name());
+        assertEquals(80, progress.run());
+        assertEquals(75, progress.progress());
+        assertEquals("Testing log-agent", progress.activity());
+        assertEquals(List.of(new AgentState("nba-agent", "success"), new AgentState("log-agent", "running")), progress.agents());
+        assertEquals("2026-12-30T07:02:00-05:00", progress.finishedAt());
+        assertEquals("https://ci.test/repos/1/pipeline/80", progress.url());
+    }
+
+    @Test
+    void theProgressOfASingleWorkflowLeavesItsNameOut() {
+        assertEquals("Building", progress("running",
+                workflow("nba-agent", "running", "git", "success", "build", "running", "test", "pending")).activity());
+        assertEquals("Testing", progress("running",
+                workflow("nba-agent", "running", "git", "success", "build", "success", "test", "pending")).activity());
+    }
+
+    @Test
+    void aRunThatHasntBegunIsWaiting() {
+        assertEquals("Waiting to start", progress("pending", workflow("nba-agent", "pending", "git", "pending")).activity());
+        assertEquals("Waiting for approval in Woodpecker", progress("blocked").activity());
+
+        RunProgress created = progress("created");
+        assertEquals("Waiting to start", created.activity());
+        assertEquals(0, created.progress());
+    }
+
+    @Test
+    void anEndedRunIsCompleteOnlyWhenItSucceeded_andAFailedOneNamesItsStep() {
+        RunProgress succeeded = progress("success", workflow("nba-agent", "success", "git", "success", "deploy", "skipped"));
+        assertEquals(100, succeeded.progress());
+        assertNull(succeeded.activity());
+
+        RunProgress failed = progress("failure",
+                workflow("nba-agent", "failure", "git", "success", "test", "failure", "deploy", "skipped"));
+        assertEquals("Testing", failed.activity());
+
+        assertEquals(99, progress("running", workflow("nba-agent", "running", "git", "success")).progress());
+    }
+
+    @Test
+    void theProgressOfAPipelineWithoutAgentsListsNone_andAnUnknownRepositoryIsNotRead() {
+        woodpecker.json("GET /api/repos/7/pipelines/12", run(12, "running", workflows("solesonic-llm-api", "running")));
+        assertNull(service(Duration.ofSeconds(5)).progress(7, 12, ZONE).agents());
+
+        assertThrows(WoodpeckerFailureException.class, () -> service(Duration.ofSeconds(5)).progress(55, 12, ZONE));
+        assertEquals(0, woodpecker.count("GET /api/repos/55/pipelines/12"));
     }
 
     @Test

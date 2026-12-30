@@ -6,6 +6,7 @@ import com.solesonic.mcp.exception.woodpecker.WoodpeckerFailureException.Kind;
 import com.solesonic.mcp.security.AdminToolListFilter;
 import com.solesonic.mcp.security.identity.CallerIdentity;
 import com.solesonic.mcp.tool.general.CallerTimeZone;
+import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunProgress;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
 import com.solesonic.service.woodpecker.WoodpeckerPipelineCatalog.Selection;
@@ -41,6 +42,9 @@ public class WoodpeckerTools {
 
     public static final String WOODPECKER_START_PIPELINE = "woodpecker_start_pipeline";
     public static final String WOODPECKER_GET_PIPELINE_STATUS = "woodpecker_get_pipeline_status";
+
+    /** For llm-api's progress card. llm-api doesn't offer it to its chat model. */
+    public static final String WOODPECKER_GET_RUN = "woodpecker_get_run";
 
     private static final String DEPLOY_ADMIN = "hasAuthority('ROLE_MCP-DEPLOY-ADMIN')";
 
@@ -117,6 +121,17 @@ public class WoodpeckerTools {
             @McpToolParam(description = PIPELINE) String pipeline,
             @McpToolParam(required = false, description = "Only for solesonic-agents: the names of the agents asked about. Leave it out for the latest run.") List<String> agents) {
         return woodpeckerService.status(pipeline, agents, CallerTimeZone.of(context));
+    }
+
+    @PreAuthorize(DEPLOY_ADMIN)
+    @McpTool(name = WOODPECKER_GET_RUN, metaProvider = AdminOnly.class,
+            annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false),
+            description = "Gets the progress of one run of a deploy pipeline, for a progress display: its state, the share of its steps that are done, what it is doing and each agent's state.")
+    public RunProgress getRun(
+            McpSyncRequestContext context,
+            @McpToolParam(description = "The pipeline's numeric id.") Long id,
+            @McpToolParam(description = "The run's number.") Long run) {
+        return woodpeckerService.progress(id, run, CallerTimeZone.of(context));
     }
 
     /** Callers choose these values, so none may start a new line or close its quotes. */

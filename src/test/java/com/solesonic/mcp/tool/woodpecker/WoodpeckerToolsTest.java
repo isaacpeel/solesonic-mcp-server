@@ -77,12 +77,12 @@ class WoodpeckerToolsTest {
     }
 
     @Test
-    void bothToolsNeedTheDeployRole() {
+    void everyToolNeedsTheDeployRole() {
         List<Method> methods = Arrays.stream(WoodpeckerTools.class.getDeclaredMethods())
                 .filter(method -> method.isAnnotationPresent(McpTool.class))
                 .toList();
 
-        assertEquals(2, methods.size());
+        assertEquals(3, methods.size());
         for (Method method : methods) {
             assertEquals("hasAuthority('ROLE_MCP-DEPLOY-ADMIN')", method.getAnnotation(PreAuthorize.class).value());
         }
@@ -128,7 +128,10 @@ class WoodpeckerToolsTest {
     void aStatusUsesTheCallersZone_andLeavesNoAuditLine() {
         tools.getPipelineStatus(context, "7", null);
 
+        tools.getRun(context, 1L, 80L);
+
         verify(service).status("7", null, BERLIN);
+        verify(service).progress(1, 80, BERLIN);
         assertTrue(audit.list.isEmpty());
     }
 }

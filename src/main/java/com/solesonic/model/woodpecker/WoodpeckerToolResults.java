@@ -22,6 +22,18 @@ public final class WoodpeckerToolResults {
                             String url, List<AgentState> agents) {
     }
 
+    /**
+     * One run, for a progress display.
+     *
+     * @param progress 0 to 100: the share of its steps that are done
+     * @param activity what it is doing, such as "Testing nba-agent"; for one that failed, what it was doing then; null
+     *                 when it succeeded
+     */
+    public record RunProgress(long id, String name, long run, String state, int progress, String activity,
+                              String createdAt, String finishedAt, String branch, String commit, String url,
+                              List<AgentState> agents) {
+    }
+
     public record AgentState(String name, String state) {
     }
 }
