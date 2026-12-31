@@ -43,11 +43,15 @@ class DeployApprovalTest {
     }
 
     private Decision ask(Selection selection, Function<String, ElicitResult> answer) {
+        return ask(answer, selection);
+    }
+
+    private Decision ask(Function<String, ElicitResult> answer, Selection... selections) {
         org.mockito.Mockito.doAnswer(call -> {
             shown.set(call.getArgument(0));
             return answer.apply((String) interrupt().get("id"));
         }).when(context).elicit(any(ElicitRequest.class));
-        return approval.ask(context, selection);
+        return approval.ask(context, List.of(selections));
     }
 
     private Decision askApi(Function<String, ElicitResult> answer) {
@@ -95,7 +99,7 @@ class DeployApprovalTest {
         }));
 
         McpSyncRequestContext silent = mock(McpSyncRequestContext.class);
-        assertEquals(Decision.UNAVAILABLE, approval.ask(silent, new Selection(API, List.of())));
+        assertEquals(Decision.UNAVAILABLE, approval.ask(silent, List.of(new Selection(API, List.of()))));
         verify(silent, never()).elicit(any(ElicitRequest.class));
     }
 
@@ -121,6 +125,15 @@ class DeployApprovalTest {
 
         ask(new Selection(AGENTS, List.of("nba-agent")), id -> accept("reject", id));
         assertEquals("Deploy nba-agent to production?", shown.get().message());
+    }
+
+    @Test
+    void oneCardAsksForSeveralDeploysInTheirOrder() {
+        ask(id -> accept("approve", id), new Selection(API, List.of()), new Selection(AGENTS, List.of("log-agent", "nba-agent")));
+
+        assertEquals("Deploy solesonic-llm-api, then 2 agents to production?", shown.get().message());
+        assertEquals(Map.of("type", "woodpecker.pipeline.start", "fields", Map.of("pipeline", "solesonic-llm-api",
+                "branch", "2.1.0", "then", List.of("log-agent, nba-agent (main)"))), interrupt().get("proposal"));
     }
 
     @Test

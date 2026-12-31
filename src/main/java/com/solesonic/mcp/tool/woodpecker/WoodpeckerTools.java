@@ -9,11 +9,12 @@ import com.solesonic.mcp.tool.general.CallerTimeZone;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunProgress;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
+import com.solesonic.service.woodpecker.DeployAudit;
 import com.solesonic.service.woodpecker.WoodpeckerPipelineCatalog.Selection;
 import com.solesonic.service.woodpecker.WoodpeckerService;
+import com.solesonic.service.woodpecker.WoodpeckerService.DeployRequest;
 import com.solesonic.service.woodpecker.WoodpeckerService.Outcome;
 import com.solesonic.service.woodpecker.WoodpeckerService.StartAttempt;
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -23,22 +24,17 @@ import org.springframework.ai.mcp.annotation.context.MetaProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Starts and checks Woodpecker deploys, for administrators. All callers share one Woodpecker token, so the audit line is
- * what records who asked. The start tool asks the user for approval itself ({@link DeployApproval}).
+ * Starts and checks Woodpecker deploys, for administrators. The start tool asks the user for approval itself ({@link DeployApproval}).
  */
 @Service
 public class WoodpeckerTools {
     private static final Logger log = LoggerFactory.getLogger(WoodpeckerTools.class);
-
-    /** Not {@code security.audit}, which fail2ban parses. */
-    static final String AUDIT_LOGGER = "woodpecker.audit";
-    private static final Logger auditLog = LoggerFactory.getLogger(AUDIT_LOGGER);
-    private static final int MAX_AUDIT_VALUE = 400;
 
     public static final String WOODPECKER_START_PIPELINE = "woodpecker_start_pipeline";
     public static final String WOODPECKER_GET_PIPELINE_STATUS = "woodpecker_get_pipeline_status";
@@ -68,12 +64,13 @@ public class WoodpeckerTools {
 
     @PreAuthorize(DEPLOY_ADMIN)
     @McpTool(name = WOODPECKER_START_PIPELINE, metaProvider = AdminOnly.class,
-            description = "Starts a deploy to production: the latest pushed commit of the branch the user names or, without one, of the working branch, which is looked up: the highest version branch, such as 2.1.1, or main. So never ask which branch to deploy. Call it only when the user's own message asks for a deploy. It shows the user an approval card and waits for the answer, so don't ask for confirmation first. started says whether a deploy was started; a started one isn't finished yet.")
+            description = "Starts a deploy to production: the latest pushed commit of the branch the user names or, without one, of the working branch, which is looked up: the highest version branch, such as 2.1.1, or main. So never ask which branch to deploy. Call it only when the user's own message asks for a deploy. It shows the user an approval card and waits for the answer, so don't ask for confirmation first. For several deploys call it once: the first is pipeline, and the others go in next, in order. One card approves them all, and each starts by itself when the one before it has succeeded. started says whether a deploy was started; a started one isn't finished yet.")
     public StartResult startPipeline(
             McpSyncRequestContext context,
             @McpToolParam(description = PIPELINE) String pipeline,
             @McpToolParam(required = false, description = "Only for solesonic-agents: the names of the agents to deploy. Use [\"all\"] only when the user asks for all agents.") List<String> agents,
-            @McpToolParam(required = false, description = "The branch to deploy, only when the user names one, such as 2.1.1. Leave it out otherwise.") String branch) {
+            @McpToolParam(required = false, description = "The branch to deploy, only when the user names one, such as 2.1.1. Leave it out otherwise.") String branch,
+            @McpToolParam(required = false, description = "Only when the user asks for more than one deploy: the ones after the first, in order, each with its pipeline and, by the same rules, agents and branch.") List<DeployRequest> next) {
         CallerIdentity caller = CallerIdentity.requireCurrent();
         Outcome outcome = Outcome.FAILED;
         String auditedPipeline = pipeline;
@@ -81,11 +78,14 @@ public class WoodpeckerTools {
         String auditedBranch = branch;
         Long run = null;
         Selection[] asked = new Selection[1];
+        List<DeployRequest> requests = new ArrayList<>();
+        requests.add(new DeployRequest(pipeline, agents, branch));
+        requests.addAll(Optional.ofNullable(next).orElse(List.of()));
 
         try {
-            StartAttempt attempt = woodpeckerService.start(pipeline, agents, branch, CallerTimeZone.of(context), selection -> {
-                asked[0] = selection;
-                return deployApproval.ask(context, selection);
+            StartAttempt attempt = woodpeckerService.start(requests, caller.userId(), CallerTimeZone.of(context), selections -> {
+                asked[0] = selections.getFirst();
+                return deployApproval.ask(context, selections);
             });
 
             outcome = attempt.outcome();
@@ -109,10 +109,7 @@ public class WoodpeckerTools {
             log.error("A deploy could not be started", failure);
             throw new McpToolFailureException("izzy-bot couldn't start the deploy because of an error of its own. Nothing was started.");
         } finally {
-            auditLog.info("action={} user={} pipeline=\"{}\" agents=\"{}\" branch=\"{}\" run={} outcome={}", WOODPECKER_START_PIPELINE,
-                    caller.userId(), auditValue(auditedPipeline),
-                    auditValue(auditedAgents == null ? null : String.join(",", auditedAgents)), auditValue(auditedBranch), run,
-                    outcome.name().toLowerCase(Locale.ROOT));
+            DeployAudit.started(caller.userId(), auditedPipeline, auditedAgents, auditedBranch, run, outcome);
         }
     }
 
@@ -136,11 +133,5 @@ public class WoodpeckerTools {
             @McpToolParam(description = "The pipeline's numeric id.") Long id,
             @McpToolParam(description = "The run's number.") Long run) {
         return woodpeckerService.progress(id, run, CallerTimeZone.of(context));
-    }
-
-    /** Callers choose these values, so none may start a new line or close its quotes. */
-    private static String auditValue(String value) {
-        return StringUtils.abbreviate(
-                StringUtils.defaultString(value).replaceAll("[\\p{Cntrl}\\u0085\\u2028\\u2029\"]", ""), MAX_AUDIT_VALUE);
     }
 }

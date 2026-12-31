@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 
 /**
  * Asks the user to approve a deploy, by MCP elicitation. The interrupt in {@code _meta} has the format of the GitHub
@@ -57,14 +58,14 @@ public class DeployApproval {
         this.open = open;
     }
 
-    /** Waits for the answer, for at most {@link #OPEN}. Only an approval of this very card is one. */
-    public Decision ask(McpSyncRequestContext context, Selection selection) {
+    /** Asks once for all of the deploys, in their order. Waits for the answer, for at most {@link #OPEN}. Only an approval of this very card is one. */
+    public Decision ask(McpSyncRequestContext context, List<Selection> selections) {
         if (!context.elicitEnabled()) {
             return Decision.UNAVAILABLE;
         }
 
         String cardId = "int_" + UUID.randomUUID().toString().replace("-", "");
-        ElicitRequest card = card(cardId, selection, context.requestMeta());
+        ElicitRequest card = card(cardId, selections, context.requestMeta());
 
         try {
             return Mono.fromCallable(() -> context.elicit(card))
@@ -90,14 +91,11 @@ public class DeployApproval {
                 && cardId.equals(answer.content().get(CARD_ID));
     }
 
-    private ElicitRequest card(String cardId, Selection selection, Map<String, Object> requestMeta) {
+    private ElicitRequest card(String cardId, List<Selection> selections, Map<String, Object> requestMeta) {
+        Selection selection = selections.getFirst();
         Pipeline pipeline = selection.pipeline();
         List<String> agents = selection.agents();
-        String subject = switch (agents.size()) {
-            case 0 -> pipeline.name();
-            case 1 -> agents.getFirst();
-            default -> agents.size() + " agents";
-        };
+        String subject = selections.stream().map(DeployApproval::subject).collect(Collectors.joining(", then "));
         String message = "Deploy " + subject + " to production?";
 
         Map<String, Object> fields = new LinkedHashMap<>();
@@ -105,6 +103,11 @@ public class DeployApproval {
         fields.put("branch", pipeline.branch());
         if (!agents.isEmpty()) {
             fields.put("agents", agents);
+        }
+        if (selections.size() > 1) {
+            fields.put("then", selections.stream().skip(1)
+                    .map(next -> next.target() + " (" + next.pipeline().branch() + ")")
+                    .toList());
         }
 
         Map<String, Object> proposal = new LinkedHashMap<>();
@@ -129,6 +132,11 @@ public class DeployApproval {
         }
 
         return ElicitRequest.builder(message, schema(cardId, subject)).meta(meta).build();
+    }
+
+    private static String subject(Selection selection) {
+        List<String> agents = selection.agents();
+        return agents.size() > 1 ? agents.size() + " agents" : selection.target();
     }
 
     private static Map<String, Object> schema(String cardId, String subject) {

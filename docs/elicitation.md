@@ -72,7 +72,7 @@ Best Practices
 - Use Web Search tools sparingly during elicitation to validate assumptions or gather references.
 
 Interactive confirmations
-- `woodpecker_start_pipeline` asks the user to approve a deploy (`DeployApproval`). The question carries the caller's
+- `woodpecker_start_pipeline` asks the user to approve a deploy, or several in order on one card (`DeployApproval`). The question carries the caller's
   `chatId` and, under `solesonic/interrupt` in `_meta`, the approval card that the UI shows. The tool stops waiting after
   8 minutes, because llm-api gives up on the whole call after 10. Only `decision: approve` with that card's
   `interruptId` approves; anything else, or a client that can't show the question, starts nothing.

@@ -7,10 +7,15 @@ import com.solesonic.model.woodpecker.WoodpeckerToolResults.Stage;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunStatus;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
+import com.solesonic.model.woodpecker.WoodpeckerToolResults.NextDeploy;
+import com.solesonic.service.woodpecker.DeploySequence;
+import com.solesonic.service.woodpecker.DeploySequence.Deploy;
+import com.solesonic.service.woodpecker.DeploySequenceStore;
 import com.solesonic.service.woodpecker.WoodpeckerClient;
 import com.solesonic.service.woodpecker.WoodpeckerPipelineCatalog.Selection;
 import com.solesonic.service.woodpecker.WoodpeckerService;
 import com.solesonic.service.woodpecker.WoodpeckerService.Decision;
+import com.solesonic.service.woodpecker.WoodpeckerService.DeployRequest;
 import com.solesonic.service.woodpecker.WoodpeckerService.Outcome;
 import com.solesonic.service.woodpecker.WoodpeckerService.StartAttempt;
 import com.solesonic.service.woodpecker.WoodpeckerStartClaims;
@@ -20,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import reactor.core.publisher.Mono;
 
@@ -27,9 +33,11 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Function;
 
 import static com.solesonic.mcp.service.woodpecker.FakeWoodpecker.AGENT_RUNS;
@@ -39,7 +47,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,6 +58,8 @@ import static org.mockito.Mockito.when;
 class WoodpeckerServiceTest {
 
     private static final ZoneId ZONE = ZoneId.of("America/New_York");
+    private static final UUID USER = UUID.randomUUID();
+    private static final DeployRequest API = new DeployRequest("solesonic-llm-api", null, null);
     private static final String START_API = "POST /api/repos/7/pipelines";
     private static final String START_AGENTS = "POST /api/repos/1/pipelines";
     private static final String NOT_CONFIRMED =
@@ -55,28 +67,29 @@ class WoodpeckerServiceTest {
 
     private final FakeWoodpecker woodpecker = new FakeWoodpecker();
     private final WoodpeckerStartClaims claims = mock(WoodpeckerStartClaims.class);
+    private final DeploySequenceStore sequences = mock(DeploySequenceStore.class);
     private final List<Selection> cards = new ArrayList<>();
-    private final Function<Selection, Decision> approve = answering(Decision.APPROVED);
+    private final Function<List<Selection>, Decision> approve = answering(Decision.APPROVED);
 
     @BeforeEach
     void claimIsFree() {
         when(claims.claim(anyLong())).thenReturn(true);
     }
 
-    private Function<Selection, Decision> answering(Decision decision) {
-        return selection -> {
-            cards.add(selection);
+    private Function<List<Selection>, Decision> answering(Decision decision) {
+        return selections -> {
+            cards.addAll(selections);
             return decision;
         };
     }
 
     private WoodpeckerService service(Duration limit) {
         WoodpeckerClient client = woodpecker.client(limit);
-        return new WoodpeckerService(client, woodpecker.catalog(client, Clock.systemUTC()), claims, FakeWoodpecker.URL);
+        return new WoodpeckerService(client, woodpecker.catalog(client, Clock.systemUTC()), claims, sequences, FakeWoodpecker.URL);
     }
 
     private StartAttempt start(String pipeline, String... agents) {
-        return service(Duration.ofSeconds(5)).start(pipeline, List.of(agents), null, ZONE, approve);
+        return service(Duration.ofSeconds(5)).start(List.of(new DeployRequest(pipeline, List.of(agents), null)), USER, ZONE, approve);
     }
 
     private String startFailure(String pipeline, String... agents) {
@@ -156,6 +169,72 @@ class WoodpeckerServiceTest {
         assertFalse(body.contains("workflow"), body);
     }
 
+    private StartAttempt startBoth(Decision decision) {
+        return service(Duration.ofSeconds(5)).start(List.of(API, new DeployRequest("nba", null, null)), USER, ZONE, answering(decision));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void ofSeveralDeploysOnlyTheFirstStarts_andTheRestFollowsItsRun(boolean alreadyRunning) {
+        woodpecker.json(START_API, run(12, "pending", ""));
+        if (alreadyRunning) {
+            woodpecker.json(API_RUNS, "[" + run(12, "running", "") + "]");
+        }
+
+        StartAttempt attempt = startBoth(Decision.APPROVED);
+
+        assertEquals(alreadyRunning ? Outcome.RUNNING : Outcome.STARTED, attempt.outcome());
+        assertEquals(List.of("solesonic-llm-api", "nba-agent"), cards.stream().map(Selection::target).toList());
+        assertEquals(alreadyRunning ? 0 : 1, woodpecker.starts());
+        assertTrue(attempt.result().message().endsWith("this starts by itself: nba-agent."), attempt.result().message());
+        ArgumentCaptor<DeploySequence> saved = ArgumentCaptor.captor();
+        verify(sequences).save(saved.capture());
+        assertEquals(USER, saved.getValue().userId());
+        assertEquals(List.of(new Deploy(cards.getFirst(), 12L, null), new Deploy(cards.getLast(), null, null)), saved.getValue().deploys());
+    }
+
+    @Test
+    void whenTheFirstOfSeveralIsntStartedNoneFollows() {
+        startBoth(Decision.REJECTED);
+        woodpecker.json(START_API, run(12, "error", ""));
+        assertTrue(startBoth(Decision.APPROVED).result().message().endsWith("nba-agent wasn't started either."));
+
+        verify(sequences, never()).save(any());
+    }
+
+    @Test
+    void theOtherDeploysAreCheckedBeforeAnythingIsAsked() {
+        assertThrows(WoodpeckerFailureException.class, () -> service(Duration.ofSeconds(5))
+                .start(List.of(API, new DeployRequest("nope", null, null)), USER, ZONE, approve));
+
+        assertTrue(cards.isEmpty());
+        assertEquals(0, woodpecker.starts());
+    }
+
+    @Test
+    void whenTheRestCantBeSavedTheUserIsTold() {
+        woodpecker.json(START_API, run(12, "pending", ""));
+        doThrow(new IllegalStateException("redis")).when(sequences).save(any());
+
+        StartResult result = startBoth(Decision.APPROVED).result();
+
+        assertTrue(result.started());
+        assertTrue(result.message().contains("nba-agent couldn't be queued"), result.message());
+    }
+
+    @Test
+    void theProgressOfARunNamesTheDeployAfterIt() {
+        woodpecker.json(START_API, run(12, "pending", ""));
+        startBoth(Decision.APPROVED);
+        when(sequences.all()).thenReturn(List.of(new DeploySequence(UUID.randomUUID(), USER, "UTC", Instant.now(),
+                List.of(new Deploy(cards.getFirst(), 12L, null), new Deploy(cards.getLast(), 80L, null)))));
+        woodpecker.json("GET /api/repos/7/pipelines/12", run(12, "success", ""));
+        woodpecker.json("GET /api/repos/1/pipelines/80", run(80, "running", ""));
+
+        assertEquals(new NextDeploy(1, "nba-agent", 80L, null), service(Duration.ofSeconds(5)).progress(7, 12, ZONE).next());
+        assertNull(service(Duration.ofSeconds(5)).progress(1, 80, ZONE).next());
+    }
+
     @Test
     void withoutAValidSelectionNothingIsAskedOrStarted() {
         assertTrue(startFailure("solesonic-agents").startsWith("Which agents?"));
@@ -168,7 +247,7 @@ class WoodpeckerServiceTest {
     @ParameterizedTest
     @EnumSource(value = Decision.class, names = "APPROVED", mode = EnumSource.Mode.EXCLUDE)
     void anythingButAnApprovalStartsNothing(Decision decision) {
-        StartAttempt attempt = service(Duration.ofSeconds(5)).start("solesonic-llm-api", null, null, ZONE, answering(decision));
+        StartAttempt attempt = service(Duration.ofSeconds(5)).start(List.of(API), USER, ZONE, answering(decision));
 
         assertFalse(attempt.result().started());
         assertTrue(attempt.result().message().endsWith("othing was started."), attempt.result().message());
@@ -219,7 +298,7 @@ class WoodpeckerServiceTest {
 
     @Test
     void aRunThatStartsWhileTheCardIsOpenStopsTheStart() {
-        StartAttempt attempt = service(Duration.ofSeconds(5)).start("solesonic-llm-api", null, null, ZONE, _ -> {
+        StartAttempt attempt = service(Duration.ofSeconds(5)).start(List.of(API), USER, ZONE, _ -> {
             woodpecker.json(API_RUNS, "[" + run(11, "running", "") + "]");
             return Decision.APPROVED;
         });
@@ -272,7 +351,7 @@ class WoodpeckerServiceTest {
 
         woodpecker.routes.put(START_API, Mono::never);
         assertEquals(NOT_CONFIRMED, assertThrows(WoodpeckerFailureException.class, () -> service(Duration.ofMillis(300))
-                .start("solesonic-llm-api", null, null, ZONE, approve)).getMessage());
+                .start(List.of(API), USER, ZONE, approve)).getMessage());
         verify(claims, never()).release(anyLong());
     }
 

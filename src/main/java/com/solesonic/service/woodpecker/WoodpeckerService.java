@@ -7,14 +7,19 @@ import com.solesonic.model.woodpecker.WoodpeckerApi.StartOptions;
 import com.solesonic.model.woodpecker.WoodpeckerApi.Step;
 import com.solesonic.model.woodpecker.WoodpeckerApi.Workflow;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.AgentState;
+import com.solesonic.model.woodpecker.WoodpeckerToolResults.NextDeploy;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunProgress;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.RunStatus;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.Stage;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StartResult;
 import com.solesonic.model.woodpecker.WoodpeckerToolResults.StatusResult;
+import com.solesonic.service.woodpecker.DeploySequence.Deploy;
 import com.solesonic.service.woodpecker.WoodpeckerPipelineCatalog.Pipeline;
 import com.solesonic.service.woodpecker.WoodpeckerPipelineCatalog.Selection;
 import org.apache.commons.lang3.StringUtils;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -27,15 +32,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Starts deploys, each after the user's approval, and reports how they are going. */
 @Service
 public class WoodpeckerService {
+    private static final Logger log = LoggerFactory.getLogger(WoodpeckerService.class);
     private static final String AGENTS = "AGENTS";
     private static final String ERROR = "error";
     private static final String RUNNING = "running";
-    private static final String SUCCESS = "success";
+    static final String SUCCESS = "success";
     private static final Set<String> ACTIVE = Set.of("created", "pending", RUNNING, "blocked");
     private static final Set<String> FAILED = Set.of("failure", ERROR, "killed");
     private static final String WAITING = "Waiting to start";
@@ -63,41 +71,68 @@ public class WoodpeckerService {
         UNKNOWN
     }
 
+    /**
+     * One deploy the user asks for.
+     *
+     * @param agents null or empty for every repository but the agents'
+     * @param branch the one the user named, or blank for the working branch
+     */
+    public record DeployRequest(String pipeline, @Nullable List<String> agents, @Nullable String branch) {
+    }
+
     public record StartAttempt(Outcome outcome, StartResult result) {
+        private StartAttempt saying(String more) {
+            return new StartAttempt(outcome, new StartResult(result.started(), result.id(), result.name(), result.agents(),
+                    result.run(), result.state(), result.createdAt(), result.branch(), result.commit(), result.url(),
+                    result.message() + " " + more));
+        }
     }
 
     private final WoodpeckerClient woodpeckerClient;
     private final WoodpeckerPipelineCatalog catalog;
     private final WoodpeckerStartClaims claims;
+    private final DeploySequenceStore sequences;
     private final String uri;
 
     public WoodpeckerService(WoodpeckerClient woodpeckerClient, WoodpeckerPipelineCatalog catalog,
-                             WoodpeckerStartClaims claims, @Value("${woodpecker.api.uri}") String uri) {
+                             WoodpeckerStartClaims claims, DeploySequenceStore sequences, @Value("${woodpecker.api.uri}") String uri) {
         this.woodpeckerClient = woodpeckerClient;
         this.catalog = catalog;
         this.claims = claims;
+        this.sequences = sequences;
         this.uri = uri;
     }
 
     // --- starting ------------------------------------------------------------------------------------------
 
+    static boolean isActive(String state) {
+        return ACTIVE.contains(state);
+    }
+
     /**
-     * Deploys the head of a branch once {@code approval} says so.
+     * Deploys the head of a branch once {@code approval} says so. Of several deploys, all approved at once, it starts the
+     * first and leaves the others to the {@link DeploySequencer}.
      *
-     * @param branch the one the user named, or blank for the working branch
+     * @param requests at least one, in the order to deploy them
      * @throws WoodpeckerFailureException when nothing was started, or, with {@link Kind#UNKNOWN}, when that isn't known
      */
-    public StartAttempt start(String pipeline, List<String> agents, String branch, ZoneId zone, Function<Selection, Decision> approval) {
+    public StartAttempt start(List<DeployRequest> requests, UUID userId, ZoneId zone, Function<List<Selection>, Decision> approval) {
         try {
-            Selection selection = catalog.resolveForStart(pipeline, agents, branch);
-            Optional<StartAttempt> running = running(selection, zone);
+            List<Selection> selections = requests.stream()
+                    .map(request -> catalog.resolveForStart(request.pipeline(), request.agents(), request.branch()))
+                    .toList();
+            Selection selection = selections.getFirst();
 
-            if (running.isPresent()) {
-                return running.get();
+            if (selections.size() == 1) {
+                Optional<StartAttempt> running = running(selection, zone);
+
+                if (running.isPresent()) {
+                    return running.get();
+                }
             }
 
-            return switch (approval.apply(selection)) {
-                case APPROVED -> startApproved(selection, zone);
+            return switch (approval.apply(selections)) {
+                case APPROVED -> followed(startApproved(selection, zone), selections, userId, zone);
                 case REJECTED -> notStarted(Outcome.REJECTED, selection, "Not approved, so nothing was started.");
                 case EXPIRED -> notStarted(Outcome.EXPIRED, selection, "The card expired, so nothing was started.");
                 case UNAVAILABLE -> notStarted(Outcome.FAILED, selection,
@@ -109,7 +144,34 @@ public class WoodpeckerService {
         }
     }
 
-    private StartAttempt startApproved(Selection selection, ZoneId zone) {
+    /** Has the other deploys follow the first one's run, also when that was already going on. */
+    private StartAttempt followed(StartAttempt first, List<Selection> selections, UUID userId, ZoneId zone) {
+        if (selections.size() == 1) {
+            return first;
+        }
+
+        String others = selections.stream().skip(1).map(Selection::target).collect(Collectors.joining(", then "));
+
+        if (first.outcome() == Outcome.FAILED || first.result().run() == null) {
+            return first.saying("So " + others + " wasn't started either.");
+        }
+
+        List<Deploy> deploys = new ArrayList<>();
+        deploys.add(new Deploy(selections.getFirst(), first.result().run(), null));
+        selections.stream().skip(1).forEach(selection -> deploys.add(new Deploy(selection, null, null)));
+
+        try {
+            sequences.save(new DeploySequence(UUID.randomUUID(), userId, zone.getId(), Instant.now(), deploys));
+        } catch (RuntimeException notSaved) {
+            log.error("Could not save which deploys follow run {} of {}", first.result().run(), first.result().name(), notSaved);
+            return first.saying("But " + others + " couldn't be queued and won't start by itself.");
+        }
+
+        return first.saying("When it has succeeded, this starts by itself: " + others + ".");
+    }
+
+    /** Starts what the user has already approved, unless it is running. */
+    StartAttempt startApproved(Selection selection, ZoneId zone) {
         long id = selection.pipeline().id();
 
         if (!claims.claim(id)) {
@@ -259,7 +321,24 @@ public class WoodpeckerService {
 
         return new RunProgress(pipeline.id(), pipeline.name(), run.number(), run.status(), percent(run), activity(run),
                 time(run.created(), zone), time(run.finished(), zone), run.branch(), run.commit(), url(pipeline, run),
-                orNull(agents), orNull(stages(run, zone)));
+                orNull(agents), orNull(stages(run, zone)), next(pipeline.id(), number));
+    }
+
+    private NextDeploy next(long repositoryId, long number) {
+        for (DeploySequence sequence : sequences.all()) {
+            List<Deploy> deploys = sequence.deploys();
+
+            for (int index = 1; index < deploys.size(); index++) {
+                Deploy before = deploys.get(index - 1);
+
+                if (before.run() != null && before.run() == number && before.selection().pipeline().id() == repositoryId) {
+                    Deploy next = deploys.get(index);
+                    return new NextDeploy(next.selection().pipeline().id(), next.selection().target(), next.run(), next.message());
+                }
+            }
+        }
+
+        return null;
     }
 
     private static List<Stage> stages(Run run, ZoneId zone) {

@@ -122,25 +122,31 @@ Categories
     the number of one run. `solesonic-agents` is one pipeline that deploys a selection of agents.
   - `pipeline` is a name, a repository ID or an agent's name (`nba` and `nba-agent` both work). `agents` is only for
     `solesonic-agents`: a list of names, or `["all"]`.
-  - `woodpecker_start_pipeline` { pipeline, agents?, branch? } → `StartResult` { started, id, name, agents, run, state, createdAt, branch, commit, url, message }
+  - `woodpecker_start_pipeline` { pipeline, agents?, branch?, next?[] { pipeline, agents?, branch? } } → `StartResult` { started, id, name, agents, run, state, createdAt, branch, commit, url, message }
     - Deploys the latest pushed commit of `branch` or, without one, of the branch with the highest version for a name (`2.1.1`), else the default branch, after the user approves a card
       (see ./elicitation.md). For `solesonic-agents`, `agents` is required.
     - Starts nothing, and shows no card, when the same deploy is already created, pending, running or blocked. For agents
       that counts only while a selected agent isn't done yet.
+    - `next` holds the deploys to make after this one, in order. One card approves them all. Each starts by itself once the run
+      before it has succeeded (`DeploySequencer`, every `woodpecker.sequence.interval`); when a run doesn't succeed, or takes
+      over 2 hours, the rest is given up. The sequence is in Redis (`mcp:woodpecker:sequences`, for 7 days after its last
+      start), so it goes on after a deploy of this server or of llm-api. The branch is fixed at the approval, and the commit
+      is the latest one when the deploy starts.
     - A start is sent once. When Woodpecker doesn't confirm it (a timeout, a lost connection or a `5xx`), the message says
       that it may have started, and a new start is refused for up to 60 seconds (`mcp:woodpecker:start:<id>` in Redis).
-    - Audit: one `INFO` line to `woodpecker.audit` for each call: user, pipeline, agents, branch, run and outcome (`started`,
+    - Audit: one `INFO` line to `woodpecker.audit` for each call, and one for each deploy of `next` when it is started: user, pipeline, agents, branch, run and outcome (`started`,
       `running`, `rejected`, `expired`, `failed`, `unknown`).
   - `woodpecker_get_pipeline_status` { pipeline, agents? } → `StatusResult` { id, name, message, runs[] { run, state, createdAt, updatedAt, branch, commit, url, agents[] { name, state } } }
     - The latest run or, for named agents, the latest run of each, among the newest 50 started by hand. Runs of
       `solesonic-woodpecker` ("deploy outdated") aren't counted.
     - `state` is `created`, `pending`, `running`, `success`, `failure`, `killed`, `canceled`, `skipped`, `error`, `blocked` or `declined`.
 
-  - `woodpecker_get_run` { id, run } → `RunProgress` { id, name, run, state, progress, activity, createdAt, finishedAt, branch, commit, url, agents[] { name, state }, stages[] { name, state, done, total, startedAt, finishedAt } }
+  - `woodpecker_get_run` { id, run } → `RunProgress` { id, name, run, state, progress, activity, createdAt, finishedAt, branch, commit, url, agents[] { name, state }, stages[] { name, state, done, total, startedAt, finishedAt }, next { id, name, run, message } }
     - One run, for the progress card in chat, which llm-api asks for every few seconds. `progress` is the share of the
       run's steps that are done; `activity` is what it is doing ("Testing nba-agent") or, after a failure, was doing.
       A stage is the steps of one name in all of the run's workflows, `done` of `total` of them ended; `stages` is null
-      until Woodpecker has created them. llm-api doesn't offer it to the chat model.
+      until Woodpecker has created them. `next` is the deploy approved to follow the run: its `run` is null until it is
+      started, and `message` says why it wasn't. llm-api doesn't offer it to the chat model.
 
 - Web Search Tools
   - web_search

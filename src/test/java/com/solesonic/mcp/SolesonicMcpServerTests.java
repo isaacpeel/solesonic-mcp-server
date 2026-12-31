@@ -45,9 +45,14 @@ class SolesonicMcpServerTests {
 
         Map<?, ?> properties = (Map<?, ?>) tool.inputSchema().get("properties");
         boolean starts = "woodpecker_start_pipeline".equals(name);
-        assertEquals(starts ? 3 : 2, properties.size());
+        assertEquals(starts ? 4 : 2, properties.size());
         assertEquals(starts, properties.containsKey("branch"));
         assertEquals("string", ((Map<?, ?>) properties.get("pipeline")).get("type"));
         assertEquals("array", ((Map<?, ?>) properties.get("agents")).get("type"));
+
+        if (starts) {
+            Map<?, ?> next = (Map<?, ?>) ((Map<?, ?>) properties.get("next")).get("items");
+            assertEquals(List.of("pipeline"), next.get("required"), next.toString());
+        }
     }
 }

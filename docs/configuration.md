@@ -59,6 +59,7 @@ Key properties (environment variables in parentheses)
   - woodpecker.api.uri=(${WOODPECKER_URL:https://ci.izzy-bot.com})
   - woodpecker.api.token=(${WOODPECKER_API_TOKEN}) — required. A personal token of a Woodpecker user, with all of that user's rights. Resetting it in Woodpecker revokes every token of that user.
   - woodpecker.owner, woodpecker.agents-repository — the GitHub owner, and the repository that deploys a selection of agents
+  - woodpecker.sequence.interval=PT5S — how often to look whether the next of several deploys can start
   - woodpecker.repositories — the repositories that have a deploy pipeline, separated by commas. A deploy takes the branch the user names, else the branch with the highest version for a name (`2.1.1`), else the default branch.
 
 - Redis

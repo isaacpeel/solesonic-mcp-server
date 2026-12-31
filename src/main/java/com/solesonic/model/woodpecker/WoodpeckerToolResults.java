@@ -23,16 +23,27 @@ public final class WoodpeckerToolResults {
     }
 
     /**
+     * The deploy that follows a run.
+     *
+     * @param id      its pipeline's
+     * @param run     null until it is started, which is when the run before it has succeeded
+     * @param message why it wasn't started; null otherwise
+     */
+    public record NextDeploy(long id, String name, Long run, String message) {
+    }
+
+    /**
      * One run, for a progress display.
      *
      * @param progress 0 to 100: the share of its steps that are done
      * @param activity what it is doing, such as "Testing nba-agent"; for one that failed, what it was doing then; null
      *                 when it succeeded
      * @param stages   its stages in order; null while Woodpecker hasn't created them yet
+     * @param next     the deploy approved to follow it; null when there is none
      */
     public record RunProgress(long id, String name, long run, String state, int progress, String activity,
                               String createdAt, String finishedAt, String branch, String commit, String url,
-                              List<AgentState> agents, List<Stage> stages) {
+                              List<AgentState> agents, List<Stage> stages, NextDeploy next) {
     }
 
     public record AgentState(String name, String state) {

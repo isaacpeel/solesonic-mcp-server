@@ -53,6 +53,10 @@ public class WoodpeckerPipelineCatalog {
 
     /** @param agents the ones asked for, by their full names; empty when none was named */
     public record Selection(Pipeline pipeline, List<String> agents) {
+        /** What it deploys, by name: the agents or else the pipeline. */
+        public String target() {
+            return agents.isEmpty() ? pipeline.name() : String.join(", ", agents);
+        }
     }
 
     private record Snapshot(Instant readAt, List<Pipeline> pipelines, Map<String, WoodpeckerFailureException> unread) {
